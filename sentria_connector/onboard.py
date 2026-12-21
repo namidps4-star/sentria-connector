@@ -18,7 +18,7 @@ WORDS = {
     "bad_code": ("Ce code n'est pas valable. Il marche une seule fois pendant 30 minutes. Faites-en un nouveau dans SentrIA.", "That code is not valid. It works once for 30 minutes. Make a new one in SentrIA."),
     "need_code": ("Tapez le code affiché dans SentrIA.", "Type the code shown in SentrIA."),
     "need_login": ("Tapez l'email et le mot de passe de votre logiciel.", "Type your software's email and password."),
-    "login_failed": ("L'email ou le mot de passe du logiciel n'est pas bon. Corrigez-les et réessayez.", "The software's email or password is wrong. Correct them and try again."),
+    "login_failed": ("Connexion au logiciel impossible. Vérifiez l'email et le mot de passe, puis réessayez.", "Could not sign in to the software. Check the email and password, then try again."),
     "export_failed": ("Connecté, mais la liste n'a pas pu être téléchargée. Nous réessayons plus tard et SentrIA vous écrira si cela continue.", "Connected, but the list could not be downloaded. We will try again later and SentrIA will write to you if it keeps failing."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
     "server_unreachable": ("Pas de connexion à SentrIA. Vérifiez internet et réessayez.", "Could not reach SentrIA. Check the internet and try again."),
@@ -51,6 +51,11 @@ def pair(code, server=None, transport=None):
     config.update({"server": server, "connection_id": body.get("id"), "schedule": body.get("schedule") or {}})
     store.write_json("config.json", config)
     return "paired"
+
+
+def last_detail():
+    """The step that failed last time and why (no login in it), for a person to read out. Empty if nothing failed."""
+    return str(store.read_json("last_error.json", {}).get("detail", ""))
 
 
 def save_login(user, password, recipe_name="meditect"):

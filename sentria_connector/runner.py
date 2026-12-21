@@ -46,12 +46,14 @@ def fetch_file(config, state, now, browser_factory=None):
         return (path, None) if path else (None, {"missing": "folder_missing", "wait": "wait", "none": "nothing_new"}[found])
 
     recipe = recipes.load(config.get("recipe", ""))
+    store.write_json("last_error.json", {})
     browser = (browser_factory or recipes.PlaywrightBrowser)()
 
     try:
         directory = tempfile.mkdtemp(prefix="sentria-")
         return recipes.run(recipe, browser, store.get_secret(USER_SECRET), store.get_secret(LOGIN_SECRET), directory), None
     except recipes.RecipeError as error:
+        store.write_json("last_error.json", {"code": error.code, "detail": error.detail})
         return None, error.code
     finally:
         browser.close()

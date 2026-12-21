@@ -25,6 +25,17 @@ STAGES = ("login", "export")
 RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
 
 
+def _where(number, step, error, hidden):
+    """Which step failed and why, in one short line, with the login hidden. It is shown to the person and kept on this computer."""
+    text = (str(error).strip().splitlines() or [type(error).__name__])[0]
+
+    for value in hidden:
+        if value:
+            text = text.replace(value, "***")
+
+    return f"step {number} ({step['do']}): {text}"[:200]
+
+
 class RecipeError(Exception):
     """`code` is what is reported to SentrIA: login_failed, export_failed, browser_missing, recipe_invalid."""
 
@@ -86,7 +97,7 @@ def run(recipe, browser, username, password, download_dir):
     allowed = host_of(recipe["url"])
     saved = None
 
-    for step in recipe["steps"]:
+    for number, step in enumerate(recipe["steps"], 1):
         stage = step["stage"]
 
         try:
@@ -111,7 +122,7 @@ def run(recipe, browser, username, password, download_dir):
         except RecipeError:
             raise
         except Exception as error:
-            raise RecipeError(f"{stage}_failed", str(error).replace(password, "***")[:200] if password else str(error)[:200])
+            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username)))
 
     if not saved:
         raise RecipeError("export_failed", "the recipe saved no file")
@@ -133,7 +144,11 @@ class PlaywrightBrowser:
         try:
             self._browser = self._play.chromium.launch(channel="msedge", headless=headless) if sys.platform == "win32" else self._play.chromium.launch(headless=headless)
         except Exception:
-            self._browser = self._play.chromium.launch(headless=headless)
+            try:
+                self._browser = self._play.chromium.launch(headless=headless)
+            except Exception as error:
+                self._play.stop()
+                raise RecipeError("browser_missing", str(error).splitlines()[0][:200] if str(error) else "no browser could be started")
 
         self._page = self._browser.new_context(accept_downloads=True).new_page()
         self._page.set_default_timeout(30000)

@@ -110,7 +110,10 @@ def run():
         else:
             ok = flow.succeeded()
             label(("✓  " if ok else "") + t("ok_h" if ok else "bad_h"), 24, True, "#2d6a00" if ok else "#b3261e", (30, 10))
-            label(onboard.words(flow.result, fr), 14, pad=(0, 26))
+            label(onboard.words(flow.result, fr), 14, pad=(0, 26 if ok or not flow.detail else 8))
+
+            if not ok and flow.detail:
+                label(flow.detail, 10, False, MUTED, (0, 22))
 
             if ok:
                 button(t("close"), root.destroy).pack(anchor="w")
@@ -154,7 +157,7 @@ def run():
         root.after(0, finished, key)
 
     def finished(key):
-        flow.finish(key)
+        flow.finish(key, "" if key in ("done", "nothing_new") else onboard.last_detail())
         flow.password = ""
         typed["password"].set("")
         draw()

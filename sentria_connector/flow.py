@@ -25,6 +25,7 @@ class Flow:
         self.user = ""
         self.password = ""
         self.result = None
+        self.detail = ""
 
     def steps(self):
         return [s for s in ORDER if not (s == "code" and self.paired)]
@@ -65,9 +66,10 @@ class Flow:
         self.code = clean_code(text)
         return self.code
 
-    def finish(self, key):
+    def finish(self, key, detail=""):
         """The result of onboard.connect. A wrong password keeps the pairing, so the code step is skipped next time."""
         self.result = key
+        self.detail = detail
         self.step = "result"
 
         if key not in ("bad_code", "need_code", "need_login", "server_unreachable"):
