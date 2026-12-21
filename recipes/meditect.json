@@ -1,6 +1,6 @@
 {
   "name": "meditect",
-  "note": "UNVERIFIED. Every step uses a label seen on real pharmacie.meditect.com screens (login page: Email, Mot de passe, Me connecter; PIN keypad page /connexion-pin; stock page: Stock, Exporter, Exporter en CSV). The PIN keypad buttons are guessed to be labelled with their digit, and a Valider button is pressed only if it shows. It has never run against a real account, so any step can still fail. Test it once on a pharmacy computer before relying on it.",
+  "note": "UNVERIFIED. Login page: Email, Mot de passe, Me connecter. Then /connexion-pin: six one-digit boxes (data-testid user-pin-input-0 to 5) that move on by themselves and sign in when the last digit is typed (seen in the page's HTML, not yet run). Stock page: Stock, Exporter, Exporter en CSV. It has never run against a real account, so any step can still fail. Test it once on a pharmacy computer before relying on it.",
   "url": "https://pharmacie.meditect.com",
   "steps": [
     {
@@ -33,19 +33,13 @@
     },
     {
       "do": "wait_for",
-      "selector": "text=\"5\"",
+      "selector": "[data-testid=\"user-pin-input-0\"]",
       "stage": "login"
     },
     {
-      "do": "keypad",
-      "selector": "text=\"{digit}\"",
+      "do": "type",
+      "selector": "[data-testid=\"user-pin-input-0\"]",
       "value": "{pin}",
-      "stage": "login"
-    },
-    {
-      "do": "click",
-      "selector": "role=button[name=/^(valider|confirmer|ok)$/i]",
-      "optional": true,
       "stage": "login"
     },
     {

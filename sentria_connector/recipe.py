@@ -20,7 +20,7 @@ import os
 import sys
 import urllib.parse
 
-VERBS = ("goto", "fill", "click", "keypad", "wait_for", "download")
+VERBS = ("goto", "fill", "click", "type", "wait_for", "download")
 STAGES = ("login", "export")
 RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
 
@@ -82,11 +82,11 @@ def check(recipe):
         if not isinstance(step, dict) or step.get("do") not in VERBS or step.get("stage") not in STAGES:
             raise RecipeError("recipe_invalid", "unknown step")
 
-        if step["do"] in ("fill", "click", "keypad", "wait_for", "download") and not step.get("selector"):
+        if step["do"] in ("fill", "click", "type", "wait_for", "download") and not step.get("selector"):
             raise RecipeError("recipe_invalid", "a step has no selector")
 
-        if step["do"] == "keypad" and ("{digit}" not in step["selector"] or not step.get("value")):
-            raise RecipeError("recipe_invalid", "a keypad step needs {digit} in its selector and a value")
+        if step["do"] == "type" and not step.get("value"):
+            raise RecipeError("recipe_invalid", "a type step needs a value")
 
         if step.get("state") not in (None, "visible", "hidden"):
             raise RecipeError("recipe_invalid", "a wait has an unknown state")
@@ -127,15 +127,16 @@ def run(recipe, browser, username, password, download_dir, pin=""):
                     raise RecipeError("recipe_invalid", "the password would go to another address")
 
                 browser.fill(step["selector"], _fill_in(step.get("value", ""), values))
-            elif step["do"] == "keypad":
-                if host_of(browser.url()) != allowed:
-                    raise RecipeError("recipe_invalid", "the PIN would go to another address")
+            elif step["do"] == "type":
+                value = _fill_in(step["value"], values)
 
-                if not pin:
+                if any(token in str(step["value"]) for token in ("{password}", "{pin}")) and host_of(browser.url()) != allowed:
+                    raise RecipeError("recipe_invalid", "the login would go to another address")
+
+                if "{pin}" in str(step["value"]) and not pin:
                     raise RecipeError("login_failed", "this software asks for a PIN code and none is saved")
 
-                for digit in _fill_in(step["value"], values):
-                    browser.click(step["selector"].replace("{digit}", digit))
+                browser.type(step["selector"], value)
             elif step["do"] == "click":
                 if step.get("optional"):
                     try:
@@ -194,6 +195,11 @@ class PlaywrightBrowser:
 
     def click(self, selector, timeout=None):
         self._page.click(selector, **({"timeout": timeout} if timeout else {}))
+
+    def type(self, selector, value):
+        """Click the field, then press the keys one by one, as a person would (a PIN made of boxes moves on by itself)."""
+        self._page.click(selector)
+        self._page.keyboard.type(value, delay=120)
 
     def wait_for(self, selector, state="visible"):
         self._page.wait_for_selector(selector, state=state)

@@ -22,7 +22,7 @@ TEXT = {
     "password_h": ("Votre mot de passe", "Your password"),
     "password_p": ("Celui de Meditect. Il reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your Meditect one. It stays on this computer. SentrIA never sees it."),
     "pin_h": ("Votre code PIN", "Your PIN code"),
-    "pin_p": ("Le code que vous touchez sur le clavier de Meditect après la connexion. Il reste sur cet ordinateur.", "The code you tap on Meditect's keypad after signing in. It stays on this computer."),
+    "pin_p": ("Le code que Meditect demande après la connexion. Il reste sur cet ordinateur. SentrIA ne le voit jamais.", "The code Meditect asks for after you sign in. It stays on this computer. SentrIA never sees it."),
     "show": ("Afficher", "Show"),
     "next": ("Suivant", "Next"),
     "back": ("Retour", "Back"),
