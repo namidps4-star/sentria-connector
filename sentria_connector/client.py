@@ -8,7 +8,9 @@ import uuid
 
 from . import VERSION
 
-TIMEOUT = 90
+TIMEOUT = 60
+# A stock list is read and checked on SentrIA before it answers, which can take minutes for a whole pharmacy.
+FEED_TIMEOUT = 600
 
 
 class Reply:
@@ -33,12 +35,13 @@ def urllib_transport(method, url, headers, body):
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
 
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310  https checked in Client
+        with urllib.request.urlopen(request, timeout=FEED_TIMEOUT if url.rstrip('/').endswith('/feed') else TIMEOUT) as response:  # nosec B310  https checked in Client
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return 0, b""
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        why = getattr(error, "reason", None) or error
+        return 0, json.dumps({"message": f"{type(error).__name__}: {why}"[:150]}).encode()
 
 
 def multipart(path):
