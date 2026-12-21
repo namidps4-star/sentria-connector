@@ -1,0 +1,34 @@
+name: connector-windows
+
+# Builds the one-click Windows program, starts the packaged copy once to prove it holds everything it
+# needs, then publishes it as the latest release so the download link never changes.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the build tools
+        run: pip install pyinstaller playwright
+      - name: Build SentriaConnector.exe
+        run: pyinstaller --onefile --windowed --name SentriaConnector --add-data "recipes;recipes" --collect-all playwright run_gui.py
+      - name: Start the packaged copy once (it must find its recipe, the browser driver and the window toolkit)
+        run: |
+          $p = Start-Process -FilePath ".\dist\SentriaConnector.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the packaged program failed its self-test (exit $($p.ExitCode))" }
+      - name: Publish as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag --repo "${{ github.repository }}" 2>$null
+          gh release create latest .\dist\SentriaConnector.exe --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "SentriaConnector for Windows" --notes "Built from commit ${{ github.sha }}. Not signed, so Windows may show an unknown publisher warning: choose More info, then Run anyway."

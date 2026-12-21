@@ -1,0 +1,87 @@
+"""Keeps the Connector running: starts it at every Windows log-in and once now, in the background.
+
+Only one copy runs at a time (a local port is the lock). On other systems register() does nothing and returns False.
+"""
+import socket
+import subprocess
+import sys
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+NAME = "SentriaConnector"
+LOCK_PORT = 47653
+
+
+def command():
+    """How to start the background copy: the packaged program itself, or Python running this package."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--background"]
+
+    return [sys.executable, "-m", "sentria_connector", "run"]
+
+
+def register():
+    if sys.platform != "win32":
+        return False
+
+    import winreg  # noqa: PLC0415  only exists on Windows
+
+    line = " ".join(f'"{part}"' if " " in part else part for part in command())
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, line)
+
+    return True
+
+
+def unregister():
+    if sys.platform != "win32":
+        return False
+
+    import winreg  # noqa: PLC0415
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, NAME)
+    except OSError:
+        return False
+
+    return True
+
+
+def launch_background():
+    """Starts the background copy with no window. False when one is already running."""
+    if running():
+        return False
+
+    flags = 0
+
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
+
+    subprocess.Popen(command(), creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # nosec B603
+    return True
+
+
+def running():
+    probe = socket.socket()
+
+    try:
+        probe.bind(("127.0.0.1", LOCK_PORT))
+        return False
+    except OSError:
+        return True
+    finally:
+        probe.close()
+
+
+def take_lock():
+    """The open socket that marks this copy as the one running, or None when another copy holds it. Keep it alive."""
+    held = socket.socket()
+
+    try:
+        held.bind(("127.0.0.1", LOCK_PORT))
+        held.listen(1)
+        return held
+    except OSError:
+        held.close()
+        return None

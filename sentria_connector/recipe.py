@@ -1,0 +1,168 @@
+"""A recipe: the clicks that sign in to a pharmacy program and save its stock list.
+
+A recipe is a small JSON file shipped with the Connector, never fetched from a
+server, so nobody can change what it does with the pharmacy's password. The
+password is only ever typed into a page on the recipe's own host.
+
+    {"name": "...", "url": "https://...", "steps": [
+        {"do": "goto", "url": "{url}/login", "stage": "login"},
+        {"do": "fill", "selector": "#user", "value": "{username}", "stage": "login"},
+        {"do": "fill", "selector": "#pass", "value": "{password}", "stage": "login"},
+        {"do": "click", "selector": "button[type=submit]", "stage": "login"},
+        {"do": "wait_for", "selector": ".dashboard", "stage": "login"},
+        {"do": "goto", "url": "{url}/stock", "stage": "export"},
+        {"do": "download", "selector": "#export", "stage": "export"}]}
+
+A failed step in stage "login" is reported as login_failed, in "export" as export_failed.
+"""
+import json
+import os
+import sys
+import urllib.parse
+
+VERBS = ("goto", "fill", "click", "wait_for", "download")
+STAGES = ("login", "export")
+RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
+
+
+class RecipeError(Exception):
+    """`code` is what is reported to SentrIA: login_failed, export_failed, browser_missing, recipe_invalid."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
+
+
+def load(name_or_path):
+    path = name_or_path if os.path.isfile(name_or_path) else os.path.join(RECIPES_DIR, f"{os.path.basename(name_or_path)}.json")
+
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            recipe = json.load(handle)
+    except (OSError, ValueError):
+        raise RecipeError("recipe_invalid", "the recipe file cannot be read")
+
+    check(recipe)
+    return recipe
+
+
+def host_of(url):
+    return urllib.parse.urlparse(str(url)).hostname or ""
+
+
+def check(recipe):
+    """Refuses a recipe that is not plain https steps from the allowed verbs."""
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("steps"), list) or not recipe["steps"]:
+        raise RecipeError("recipe_invalid", "no steps")
+
+    if urllib.parse.urlparse(str(recipe.get("url"))).scheme != "https" or not host_of(recipe.get("url")):
+        raise RecipeError("recipe_invalid", "the address must be https")
+
+    for step in recipe["steps"]:
+        if not isinstance(step, dict) or step.get("do") not in VERBS or step.get("stage") not in STAGES:
+            raise RecipeError("recipe_invalid", "unknown step")
+
+        if step["do"] in ("fill", "click", "wait_for", "download") and not step.get("selector"):
+            raise RecipeError("recipe_invalid", "a step has no selector")
+
+        if step["do"] == "fill" and "{password}" in str(step.get("value")) and step["stage"] != "login":
+            raise RecipeError("recipe_invalid", "the password may only be typed in the login stage")
+
+
+def _fill_in(text, values):
+    out = str(text)
+
+    for key, value in values.items():
+        out = out.replace("{" + key + "}", value)
+
+    return out
+
+
+def run(recipe, browser, username, password, download_dir):
+    """Runs the steps. Returns the saved file's path. Raises RecipeError; its detail never holds the password."""
+    check(recipe)
+    values = {"url": recipe["url"].rstrip("/"), "username": username, "password": password}
+    allowed = host_of(recipe["url"])
+    saved = None
+
+    for step in recipe["steps"]:
+        stage = step["stage"]
+
+        try:
+            if step["do"] == "goto":
+                target = _fill_in(step["url"], values)
+
+                if host_of(target) != allowed:
+                    raise RecipeError("recipe_invalid", "a step leaves the program's own address")
+
+                browser.goto(target)
+            elif step["do"] == "fill":
+                if "{password}" in str(step.get("value")) and host_of(browser.url()) != allowed:
+                    raise RecipeError("recipe_invalid", "the password would go to another address")
+
+                browser.fill(step["selector"], _fill_in(step.get("value", ""), values))
+            elif step["do"] == "click":
+                browser.click(step["selector"])
+            elif step["do"] == "wait_for":
+                browser.wait_for(step["selector"])
+            else:
+                saved = browser.download(step["selector"], download_dir)
+        except RecipeError:
+            raise
+        except Exception as error:
+            raise RecipeError(f"{stage}_failed", str(error).replace(password, "***")[:200] if password else str(error)[:200])
+
+    if not saved:
+        raise RecipeError("export_failed", "the recipe saved no file")
+
+    return saved
+
+
+class PlaywrightBrowser:
+    """The real browser. Needs `pip install playwright` and `playwright install chromium` on the pharmacy computer."""
+
+    def __init__(self, headless=True):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            raise RecipeError("browser_missing", "playwright is not installed")
+
+        self._play = sync_playwright().start()
+        # Microsoft Edge is on every Windows PC, so nothing extra is downloaded; elsewhere the bundled Chromium.
+        try:
+            self._browser = self._play.chromium.launch(channel="msedge", headless=headless) if sys.platform == "win32" else self._play.chromium.launch(headless=headless)
+        except Exception:
+            self._browser = self._play.chromium.launch(headless=headless)
+
+        self._page = self._browser.new_context(accept_downloads=True).new_page()
+        self._page.set_default_timeout(30000)
+
+    def url(self):
+        return self._page.url
+
+    def goto(self, target):
+        self._page.goto(target)
+
+    def fill(self, selector, value):
+        self._page.fill(selector, value)
+
+    def click(self, selector):
+        self._page.click(selector)
+
+    def wait_for(self, selector):
+        self._page.wait_for_selector(selector)
+
+    def download(self, selector, directory):
+        with self._page.expect_download() as info:
+            self._page.click(selector)
+
+        path = os.path.join(directory, os.path.basename(info.value.suggested_filename or "stock.csv"))
+        info.value.save_as(path)
+        return path
+
+    def close(self):
+        try:
+            self._browser.close()
+        finally:
+            self._play.stop()

@@ -1,0 +1,54 @@
+{
+  "name": "meditect",
+  "note": "UNVERIFIED. Every step uses a label seen on real pharmacie.meditect.com screens (login page: Email, Mot de passe, Me connecter; stock page: Stock, Exporter, Exporter en CSV). It has never run against a real account, so any step can still fail. Test it once on a pharmacy computer before relying on it.",
+  "url": "https://pharmacie.meditect.com",
+  "steps": [
+    {
+      "do": "goto",
+      "url": "{url}",
+      "stage": "login"
+    },
+    {
+      "do": "fill",
+      "selector": "role=textbox[name=/email/i]",
+      "value": "{username}",
+      "stage": "login"
+    },
+    {
+      "do": "fill",
+      "selector": "input[type=\"password\"]",
+      "value": "{password}",
+      "stage": "login"
+    },
+    {
+      "do": "click",
+      "selector": "role=button[name=/me connecter/i]",
+      "stage": "login"
+    },
+    {
+      "do": "wait_for",
+      "selector": "text=\"Stock\"",
+      "stage": "login"
+    },
+    {
+      "do": "click",
+      "selector": "text=\"Stock\"",
+      "stage": "export"
+    },
+    {
+      "do": "wait_for",
+      "selector": "text=\"Exporter\"",
+      "stage": "export"
+    },
+    {
+      "do": "click",
+      "selector": "text=\"Exporter\"",
+      "stage": "export"
+    },
+    {
+      "do": "download",
+      "selector": "text=\"Exporter en CSV\"",
+      "stage": "export"
+    }
+  ]
+}

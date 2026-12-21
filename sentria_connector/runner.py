@@ -1,0 +1,170 @@
+"""One run: get the stock list (from a folder or by a recipe), send it, remember it, report trouble once a day."""
+import os
+import socket
+import tempfile
+from datetime import datetime
+
+from . import folder as watcher
+from . import recipe as recipes
+from . import schedule, store
+from .client import Client
+
+MODES = ("folder", "recipe")
+LOGIN_SECRET, USER_SECRET, KEY_SECRET = "software_password", "software_user", "sentria_key"
+
+
+def computer_name():
+    return socket.gethostname()[:80]
+
+
+def settings():
+    return store.read_json("config.json", {})
+
+
+def progress():
+    return store.read_json("state.json", {})
+
+
+def make_client(config, transport=None):
+    return Client(config.get("server", ""), store.get_secret(KEY_SECRET), transport)
+
+
+def _tell(client, state, code):
+    """Report a problem to SentrIA once a day per code; SentrIA mails the pharmacy."""
+    today = datetime.now().strftime("%Y-%m-%d")
+    told = state.setdefault("reported", {})
+
+    if told.get(code) != today:
+        client.report(code, computer_name())
+        told[code] = today
+
+
+def fetch_file(config, state, now, browser_factory=None):
+    """(path, None) or (None, status). Status: folder_missing, nothing_new, wait, or a RecipeError code."""
+    if config.get("mode") == "folder":
+        path, found = watcher.newest_unsent(config.get("folder", ""), state.get("sent", {}), now.timestamp())
+        return (path, None) if path else (None, {"missing": "folder_missing", "wait": "wait", "none": "nothing_new"}[found])
+
+    recipe = recipes.load(config.get("recipe", ""))
+    browser = (browser_factory or recipes.PlaywrightBrowser)()
+
+    try:
+        directory = tempfile.mkdtemp(prefix="sentria-")
+        return recipes.run(recipe, browser, store.get_secret(USER_SECRET), store.get_secret(LOGIN_SECRET), directory), None
+    except recipes.RecipeError as error:
+        return None, error.code
+    finally:
+        browser.close()
+
+
+RETRY_MINUTES = 30
+MAX_ATTEMPTS = 3
+
+
+def _note_attempt(state, now, status):
+    """Count today's failed tries. A wrong login is tried once only: a second try could lock the account."""
+    today = now.strftime("%Y-%m-%d")
+    tries = state.get("tries") if state.get("tries", {}).get("day") == today else {"day": today, "n": 0}
+    tries["n"] = MAX_ATTEMPTS if status == "login_failed" else tries["n"] + 1
+    tries["at"] = now.isoformat()
+    state["tries"] = tries
+
+
+def may_try(state, now):
+    tries = state.get("tries") or {}
+
+    if tries.get("day") != now.strftime("%Y-%m-%d"):
+        return True
+
+    if tries.get("n", 0) >= MAX_ATTEMPTS:
+        return False
+
+    return (now - datetime.fromisoformat(tries["at"])).total_seconds() >= RETRY_MINUTES * 60
+
+
+def run_once(now=None, transport=None, browser_factory=None):
+    """Returns a short status word: sent, nothing_new, wait, or a problem code."""
+    now = now or datetime.now()
+    config, state = settings(), progress()
+
+    if config.get("mode") not in MODES or not store.get_secret(KEY_SECRET):
+        return "not_set_up"
+
+    client = make_client(config, transport)
+
+    try:
+        path, status = fetch_file(config, state, now, browser_factory)
+    except recipes.RecipeError as error:
+        path, status = None, error.code
+
+    if status:
+        if status not in ("nothing_new", "wait"):
+            _tell(client, state, status)
+            _note_attempt(state, now, status)
+        store.write_json("state.json", state)
+        return status
+
+    reply = client.send(path)
+
+    if reply.status == 401:
+        store.write_json("state.json", state)
+        return "key_removed"
+
+    if reply.status == 0 or reply.status >= 500 or reply.status == 429:
+        _note_attempt(state, now, "server_unreachable")
+        store.write_json("state.json", state)
+        return "server_unreachable"
+
+    state.setdefault("sent", {})[watcher.digest(path)] = now.isoformat()
+    state["last_run_day"] = now.strftime("%Y-%m-%d")
+
+    if not reply.ok:
+        state["last_problem"] = reply.code or "rejected"
+        store.write_json("state.json", state)
+        return reply.code or "rejected"
+
+    state.pop("last_problem", None)
+    store.write_json("state.json", state)
+
+    if config.get("mode") == "recipe":
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+    return "sent"
+
+
+def tick(now=None, transport=None, browser_factory=None):
+    """One look at the clock, used by the loop: run when the schedule says so, and keep SentrIA's schedule fresh."""
+    now = now or datetime.now()
+    config, state = settings(), progress()
+
+    if not config.get("server") or not store.get_secret(KEY_SECRET):
+        return "not_set_up"
+
+    client = make_client(config, transport)
+    reply = client.me()
+
+    if reply.status == 401:
+        return "key_removed"
+
+    if reply.ok:
+        config["schedule"] = reply.body.get("schedule") or config.get("schedule") or {}
+        store.write_json("config.json", config)
+
+    if config.get("mode") == "folder":
+        # A folder is watched all day: a new list goes out as soon as it has settled.
+        return run_once(now, transport, browser_factory)
+
+    asked = str((config.get("schedule") or {}).get("run_now") or "")
+
+    if asked and asked != state.get("done_run_now"):
+        state["done_run_now"] = asked
+        store.write_json("state.json", state)
+        return run_once(now, transport, browser_factory)
+
+    if schedule.due(config.get("schedule") or {}, now, state.get("last_run_day")) and may_try(state, now):
+        return run_once(now, transport, browser_factory)
+
+    return "not_due"
