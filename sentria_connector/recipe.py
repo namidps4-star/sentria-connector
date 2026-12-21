@@ -25,15 +25,23 @@ STAGES = ("login", "export")
 RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
 
 
-def _where(number, step, error, hidden):
-    """Which step failed and why, in one short line, with the login hidden. It is shown to the person and kept on this computer."""
+def _where(number, step, error, hidden, browser=None):
+    """Which step failed and why, plus where the browser was, in one short line, with the login hidden.
+    It is shown to the person and kept on this computer."""
     text = (str(error).strip().splitlines() or [type(error).__name__])[0]
+
+    try:
+        seen = browser.describe() if hasattr(browser, "describe") else ""
+    except Exception:
+        seen = ""
+
+    text = f"step {number} ({step['do']}): {text}" + (f" | {seen}" if seen else "")
 
     for value in hidden:
         if value:
             text = text.replace(value, "***")
 
-    return f"step {number} ({step['do']}): {text}"[:200]
+    return text[:320]
 
 
 class RecipeError(Exception):
@@ -77,6 +85,9 @@ def check(recipe):
         if step["do"] in ("fill", "click", "wait_for", "download") and not step.get("selector"):
             raise RecipeError("recipe_invalid", "a step has no selector")
 
+        if step.get("state") not in (None, "visible", "hidden"):
+            raise RecipeError("recipe_invalid", "a wait has an unknown state")
+
         if step["do"] == "fill" and "{password}" in str(step.get("value")) and step["stage"] != "login":
             raise RecipeError("recipe_invalid", "the password may only be typed in the login stage")
 
@@ -116,13 +127,13 @@ def run(recipe, browser, username, password, download_dir):
             elif step["do"] == "click":
                 browser.click(step["selector"])
             elif step["do"] == "wait_for":
-                browser.wait_for(step["selector"])
+                browser.wait_for(step["selector"], step["state"]) if step.get("state") else browser.wait_for(step["selector"])
             else:
                 saved = browser.download(step["selector"], download_dir)
         except RecipeError:
             raise
         except Exception as error:
-            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username)))
+            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username), browser))
 
     if not saved:
         raise RecipeError("export_failed", "the recipe saved no file")
@@ -165,8 +176,21 @@ class PlaywrightBrowser:
     def click(self, selector):
         self._page.click(selector)
 
-    def wait_for(self, selector):
-        self._page.wait_for_selector(selector)
+    def wait_for(self, selector, state="visible"):
+        self._page.wait_for_selector(selector, state=state)
+
+    def describe(self):
+        """The page's path (no query) and the names of its buttons and links, to find a step that no longer fits."""
+        path = urllib.parse.urlparse(self._page.url).path or "/"
+        names = []
+
+        for item in self._page.locator("a, button").all()[:40]:
+            text = " ".join(item.inner_text(timeout=500).split())[:24]
+
+            if text and text not in names:
+                names.append(text)
+
+        return f"page {path}, sees: " + ", ".join(names[:14])
 
     def download(self, selector, directory):
         with self._page.expect_download() as info:

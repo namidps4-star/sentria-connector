@@ -27,8 +27,14 @@
     },
     {
       "do": "wait_for",
-      "selector": "text=\"Stock\"",
+      "selector": "input[type=\"password\"]",
+      "state": "hidden",
       "stage": "login"
+    },
+    {
+      "do": "wait_for",
+      "selector": "text=\"Stock\"",
+      "stage": "export"
     },
     {
       "do": "click",
