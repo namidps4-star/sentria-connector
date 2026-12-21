@@ -10,7 +10,7 @@ from . import schedule, store
 from .client import Client
 
 MODES = ("folder", "recipe")
-LOGIN_SECRET, USER_SECRET, KEY_SECRET = "software_password", "software_user", "sentria_key"
+LOGIN_SECRET, USER_SECRET, KEY_SECRET, PIN_SECRET = "software_password", "software_user", "sentria_key", "software_pin"
 
 
 def computer_name():
@@ -51,7 +51,7 @@ def fetch_file(config, state, now, browser_factory=None):
 
     try:
         directory = tempfile.mkdtemp(prefix="sentria-")
-        return recipes.run(recipe, browser, store.get_secret(USER_SECRET), store.get_secret(LOGIN_SECRET), directory), None
+        return recipes.run(recipe, browser, store.get_secret(USER_SECRET), store.get_secret(LOGIN_SECRET), directory, pin=store.get_secret(PIN_SECRET) or ""), None
     except recipes.RecipeError as error:
         store.write_json("last_error.json", {"code": error.code, "detail": error.detail})
         return None, error.code

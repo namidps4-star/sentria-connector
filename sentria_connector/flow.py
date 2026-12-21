@@ -1,12 +1,12 @@
 """The setup wizard's steps, with no window code, so they are tested.
 
-welcome -> code -> email -> password -> working -> result. One question per screen. A computer that is
+welcome -> code -> email -> password -> pin -> working -> result. One question per screen. A computer that is
 already paired (a wrong password earlier) skips the code, because a code works only once.
 """
 import re
 
-ORDER = ("welcome", "code", "email", "password", "working", "result")
-QUESTIONS = ("code", "email", "password")
+ORDER = ("welcome", "code", "email", "password", "pin", "working", "result")
+QUESTIONS = ("code", "email", "password", "pin")
 CODE_LENGTH = 8
 
 
@@ -24,6 +24,7 @@ class Flow:
         self.code = ""
         self.user = ""
         self.password = ""
+        self.pin = ""
         self.result = None
         self.detail = ""
 
@@ -43,6 +44,8 @@ class Flow:
             return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", self.user.strip()))
         if self.step == "password":
             return bool(self.password)
+        if self.step == "pin":
+            return self.pin.isdigit() and 3 <= len(self.pin) <= 12
 
         return self.step == "welcome"
 
@@ -51,13 +54,13 @@ class Flow:
             return self.step
 
         order = self.steps()
-        self.step = "working" if self.step == "password" else order[order.index(self.step) + 1]
+        self.step = "working" if self.step == "pin" else order[order.index(self.step) + 1]
         return self.step
 
     def back(self):
         order = self.steps()
 
-        if self.step in ("code", "email", "password"):
+        if self.step in ("code", "email", "password", "pin"):
             self.step = order[order.index(self.step) - 1]
 
         return self.step

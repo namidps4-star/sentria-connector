@@ -3,9 +3,11 @@
 The window (gui.py) is only buttons over this, so everything here is tested without a screen.
 The software's password is stored on this computer only (store.put_secret) and is never sent anywhere.
 """
+import json
 import os
 
 from . import autostart, runner, store
+from . import recipe as recipes
 from .client import Client
 
 # The SentrIA address this build talks to. A release build sets SENTRIA_API at build time or this is edited.
@@ -17,8 +19,8 @@ WORDS = {
     "nothing_new": ("C'est connecté. Rien de nouveau à envoyer pour l'instant.", "Connected. Nothing new to send for now."),
     "bad_code": ("Ce code n'est pas valable. Il marche une seule fois pendant 30 minutes. Faites-en un nouveau dans SentrIA.", "That code is not valid. It works once for 30 minutes. Make a new one in SentrIA."),
     "need_code": ("Tapez le code affiché dans SentrIA.", "Type the code shown in SentrIA."),
-    "need_login": ("Tapez l'email et le mot de passe de votre logiciel.", "Type your software's email and password."),
-    "login_failed": ("Connexion au logiciel impossible. Vérifiez l'email et le mot de passe, puis réessayez.", "Could not sign in to the software. Check the email and password, then try again."),
+    "need_login": ("Tapez l'email, le mot de passe et le code PIN de votre logiciel.", "Type your software's email, password and PIN code."),
+    "login_failed": ("Connexion au logiciel impossible. Vérifiez l'email, le mot de passe et le code PIN, puis réessayez.", "Could not sign in to the software. Check the email, password and PIN code, then try again."),
     "export_failed": ("Connecté, mais la liste n'a pas pu être téléchargée. Nous réessayons plus tard et SentrIA vous écrira si cela continue.", "Connected, but the list could not be downloaded. We will try again later and SentrIA will write to you if it keeps failing."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
     "server_unreachable": ("Pas de connexion à SentrIA. Vérifiez internet et réessayez.", "Could not reach SentrIA. Check the internet and try again."),
@@ -58,20 +60,30 @@ def last_detail():
     return str(store.read_json("last_error.json", {}).get("detail", ""))
 
 
-def save_login(user, password, recipe_name="meditect"):
+def needs_pin(recipe_name="meditect"):
+    """True when the recipe types a PIN code (Meditect shows a keypad after the password)."""
+    return "{pin}" in json.dumps(recipes.load(recipe_name))
+
+
+def save_login(user, password, recipe_name="meditect", pin=""):
     config = runner.settings()
     config.update({"mode": "recipe", "recipe": recipe_name})
     store.write_json("config.json", config)
     store.put_secret(runner.USER_SECRET, user.strip())
     store.put_secret(runner.LOGIN_SECRET, password)
 
+    if pin:
+        store.put_secret(runner.PIN_SECRET, pin)
+    else:
+        store.forget_secret(runner.PIN_SECRET)
 
-def connect(code, user, password, server=None, transport=None, browser_factory=None, keep_running=True):
+
+def connect(code, user, password, server=None, transport=None, browser_factory=None, keep_running=True, pin=""):
     """Pair (once), save the login, try one download, and keep the Connector running at every start-up.
 
     Returns a key of WORDS. A wrong password does not undo the pairing, because the code works only once:
     the person corrects the password and presses again with no code."""
-    if not user.strip() or not password:
+    if not user.strip() or not password or (needs_pin() and not pin):
         return "need_login"
 
     if not paired():
@@ -83,7 +95,7 @@ def connect(code, user, password, server=None, transport=None, browser_factory=N
         if result != "paired":
             return result
 
-    save_login(user, password)
+    save_login(user, password, pin=pin)
     status = runner.run_once(transport=transport, browser_factory=browser_factory)
 
     if status in ("login_failed", "browser_missing", "server_unreachable", "key_removed"):

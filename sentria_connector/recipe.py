@@ -20,7 +20,7 @@ import os
 import sys
 import urllib.parse
 
-VERBS = ("goto", "fill", "click", "wait_for", "download")
+VERBS = ("goto", "fill", "click", "keypad", "wait_for", "download")
 STAGES = ("login", "export")
 RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
 
@@ -82,14 +82,17 @@ def check(recipe):
         if not isinstance(step, dict) or step.get("do") not in VERBS or step.get("stage") not in STAGES:
             raise RecipeError("recipe_invalid", "unknown step")
 
-        if step["do"] in ("fill", "click", "wait_for", "download") and not step.get("selector"):
+        if step["do"] in ("fill", "click", "keypad", "wait_for", "download") and not step.get("selector"):
             raise RecipeError("recipe_invalid", "a step has no selector")
+
+        if step["do"] == "keypad" and ("{digit}" not in step["selector"] or not step.get("value")):
+            raise RecipeError("recipe_invalid", "a keypad step needs {digit} in its selector and a value")
 
         if step.get("state") not in (None, "visible", "hidden"):
             raise RecipeError("recipe_invalid", "a wait has an unknown state")
 
-        if step["do"] == "fill" and "{password}" in str(step.get("value")) and step["stage"] != "login":
-            raise RecipeError("recipe_invalid", "the password may only be typed in the login stage")
+        if any(token in str(step.get("value")) for token in ("{password}", "{pin}")) and step["stage"] != "login":
+            raise RecipeError("recipe_invalid", "the password and the PIN may only be typed in the login stage")
 
 
 def _fill_in(text, values):
@@ -101,10 +104,10 @@ def _fill_in(text, values):
     return out
 
 
-def run(recipe, browser, username, password, download_dir):
+def run(recipe, browser, username, password, download_dir, pin=""):
     """Runs the steps. Returns the saved file's path. Raises RecipeError; its detail never holds the password."""
     check(recipe)
-    values = {"url": recipe["url"].rstrip("/"), "username": username, "password": password}
+    values = {"url": recipe["url"].rstrip("/"), "username": username, "password": password, "pin": pin}
     allowed = host_of(recipe["url"])
     saved = None
 
@@ -124,8 +127,23 @@ def run(recipe, browser, username, password, download_dir):
                     raise RecipeError("recipe_invalid", "the password would go to another address")
 
                 browser.fill(step["selector"], _fill_in(step.get("value", ""), values))
+            elif step["do"] == "keypad":
+                if host_of(browser.url()) != allowed:
+                    raise RecipeError("recipe_invalid", "the PIN would go to another address")
+
+                if not pin:
+                    raise RecipeError("login_failed", "this software asks for a PIN code and none is saved")
+
+                for digit in _fill_in(step["value"], values):
+                    browser.click(step["selector"].replace("{digit}", digit))
             elif step["do"] == "click":
-                browser.click(step["selector"])
+                if step.get("optional"):
+                    try:
+                        browser.click(step["selector"], 3000)
+                    except Exception:
+                        pass
+                else:
+                    browser.click(step["selector"])
             elif step["do"] == "wait_for":
                 browser.wait_for(step["selector"], step["state"]) if step.get("state") else browser.wait_for(step["selector"])
             else:
@@ -133,7 +151,7 @@ def run(recipe, browser, username, password, download_dir):
         except RecipeError:
             raise
         except Exception as error:
-            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username), browser))
+            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username, pin), browser))
 
     if not saved:
         raise RecipeError("export_failed", "the recipe saved no file")
@@ -161,7 +179,8 @@ class PlaywrightBrowser:
                 self._play.stop()
                 raise RecipeError("browser_missing", str(error).splitlines()[0][:200] if str(error) else "no browser could be started")
 
-        self._page = self._browser.new_context(accept_downloads=True).new_page()
+        # A desktop-sized window: many sites fold their menu away on the default 1280 by 720 page.
+        self._page = self._browser.new_context(accept_downloads=True, viewport={"width": 1920, "height": 1080}).new_page()
         self._page.set_default_timeout(30000)
 
     def url(self):
@@ -173,8 +192,8 @@ class PlaywrightBrowser:
     def fill(self, selector, value):
         self._page.fill(selector, value)
 
-    def click(self, selector):
-        self._page.click(selector)
+    def click(self, selector, timeout=None):
+        self._page.click(selector, **({"timeout": timeout} if timeout else {}))
 
     def wait_for(self, selector, state="visible"):
         self._page.wait_for_selector(selector, state=state)

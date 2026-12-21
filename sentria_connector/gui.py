@@ -12,7 +12,7 @@ FONT = "Segoe UI"
 TEXT = {
     "title": ("SentrIA", "SentrIA"),
     "welcome_h": ("Bienvenue", "Welcome"),
-    "welcome_p": ("On relie votre logiciel de pharmacie à SentrIA. 3 petites questions, 2 minutes. Ensuite tout est automatique.", "We link your pharmacy software to SentrIA. 3 small questions, 2 minutes. After that everything is automatic."),
+    "welcome_p": ("On relie votre logiciel de pharmacie à SentrIA. 4 petites questions, 2 minutes. Ensuite tout est automatique.", "We link your pharmacy software to SentrIA. 4 small questions, 2 minutes. After that everything is automatic."),
     "start": ("Commencer", "Start"),
     "step": ("Étape {n} sur {t}", "Step {n} of {t}"),
     "code_h": ("Le code SentrIA", "The SentrIA code"),
@@ -21,7 +21,9 @@ TEXT = {
     "email_p": ("L'email que vous tapez pour ouvrir Meditect.", "The email you type to open Meditect."),
     "password_h": ("Votre mot de passe", "Your password"),
     "password_p": ("Celui de Meditect. Il reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your Meditect one. It stays on this computer. SentrIA never sees it."),
-    "show": ("Afficher le mot de passe", "Show the password"),
+    "pin_h": ("Votre code PIN", "Your PIN code"),
+    "pin_p": ("Le code que vous touchez sur le clavier de Meditect après la connexion. Il reste sur cet ordinateur.", "The code you tap on Meditect's keypad after signing in. It stays on this computer."),
+    "show": ("Afficher", "Show"),
     "next": ("Suivant", "Next"),
     "back": ("Retour", "Back"),
     "connect": ("Connecter", "Connect"),
@@ -55,7 +57,7 @@ def run():
     root.resizable(False, False)
     body = tk.Frame(root, bg=PAPER, padx=36, pady=28)
     body.pack(fill="both", expand=True)
-    typed = {"code": tk.StringVar(), "email": tk.StringVar(), "password": tk.StringVar()}
+    typed = {"code": tk.StringVar(), "email": tk.StringVar(), "password": tk.StringVar(), "pin": tk.StringVar()}
     state = {"entry": None}
 
     def label(text, size=12, bold=False, color=INK, pad=(0, 12)):
@@ -82,24 +84,24 @@ def run():
             label(t("welcome_h"), 26, True, pad=(30, 10))
             label(t("welcome_p"), 14, pad=(0, 30))
             button(t("start"), advance).pack(anchor="w")
-        elif step in ("code", "email", "password"):
+        elif step in ("code", "email", "password", "pin"):
             label(t(f"{step}_h"), 22, True, pad=(0, 6))
             label(t(f"{step}_p"), 12, False, MUTED, (0, 16))
-            entry = tk.Entry(body, textvariable=typed[step], font=(FONT, 20 if step == "code" else 15), show="•" if step == "password" else "", relief="solid", bd=1, justify="center" if step == "code" else "left")
+            entry = tk.Entry(body, textvariable=typed[step], font=(FONT, 20 if step == "code" else 15), show="•" if step in ("password", "pin") else "", relief="solid", bd=1, justify="center" if step == "code" else "left")
             entry.pack(fill="x", ipady=8)
             entry.focus_set()
             entry.bind("<Return>", lambda _e: advance())
             state["entry"] = entry
             typed[step].trace_add("write", lambda *_: changed(step))
 
-            if step == "password":
+            if step in ("password", "pin"):
                 shown = tk.BooleanVar()
                 tk.Checkbutton(body, text=t("show"), variable=shown, bg=PAPER, font=(FONT, 11), command=lambda: entry.configure(show="" if shown.get() else "•")).pack(anchor="w", pady=(8, 0))
 
             row = tk.Frame(body, bg=PAPER)
             row.pack(side="bottom", fill="x", pady=(18, 0))
             tk.Button(row, text=t("back"), command=go_back, font=(FONT, 12), bg="#eeeeea", relief="flat", padx=18, pady=8, cursor="hand2").pack(side="left")
-            state["next"] = button(t("connect") if step == "password" else t("next"), advance, True, flow.can_next())
+            state["next"] = button(t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
             state["next"].pack(in_=row, side="right")
         elif step == "working":
             label(t("working_h"), 22, True, pad=(40, 6))
@@ -132,6 +134,12 @@ def run():
                 state["entry"].icursor("end")
         elif step == "email":
             flow.user = typed["email"].get()
+        elif step == "pin":
+            flow.pin = "".join(c for c in typed["pin"].get() if c.isdigit())[:12]
+
+            if flow.pin != typed["pin"].get():
+                typed["pin"].set(flow.pin)
+                state["entry"].icursor("end")
         else:
             flow.password = typed["password"].get()
 
@@ -150,7 +158,7 @@ def run():
 
     def work():
         try:
-            key = onboard.connect(flow.code, flow.user, flow.password)
+            key = onboard.connect(flow.code, flow.user, flow.password, pin=flow.pin)
         except Exception:
             key = "export_failed"
 
@@ -159,7 +167,9 @@ def run():
     def finished(key):
         flow.finish(key, "" if key in ("done", "nothing_new") else onboard.last_detail())
         flow.password = ""
+        flow.pin = ""
         typed["password"].set("")
+        typed["pin"].set("")
         draw()
 
     def go_back():
