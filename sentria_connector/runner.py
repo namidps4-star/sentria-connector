@@ -113,6 +113,7 @@ def run_once(now=None, transport=None, browser_factory=None):
         return "key_removed"
 
     if reply.status == 0 or reply.status >= 500 or reply.status == 429:
+        store.write_json("last_error.json", {"code": "server_unreachable", "detail": f"sending the list: HTTP {reply.status}" + (f", {reply.message}" if reply.message else "")[:160]})
         _note_attempt(state, now, "server_unreachable")
         store.write_json("state.json", state)
         return "server_unreachable"
