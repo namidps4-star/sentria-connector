@@ -1,18 +1,32 @@
 """The setup wizard window: one question per screen, big buttons, plain French first. Only drawing; the steps are
 in flow.py and the work in onboard.py."""
 import locale
+import math
 import threading
 
 from . import VERSION, onboard
 from .flow import Flow
 
-LIME, INK, PAPER, MUTED = "#d6ff3f", "#0b0c08", "#ffffff", "#5b5e52"
+LIME, INK, PAPER, MUTED = "#d6ff3f", "#0b0c08", "#faf9f4", "#5b5e52"
+SOFT, LINE, FAINT, DONE, GOOD, BAD = "#8e9184", "#d8d5c6", "#8a8c80", "#a7aa9d", "#1f7a3d", "#b3261e"
+SIDE_W, WIN_W, WIN_H = 176, 560, 430
 FONT = "Segoe UI"
 
 TEXT = {
     "title": ("SentrIA", "SentrIA"),
-    "welcome_h": ("Bienvenue", "Welcome"),
-    "welcome_p": ("On relie votre logiciel de pharmacie à SentrIA. 4 petites questions, 2 minutes. Ensuite tout est automatique.", "We link your pharmacy software to SentrIA. 4 small questions, 2 minutes. After that everything is automatic."),
+    "welcome_h": ("Connectez votre logiciel de pharmacie", "Connect your pharmacy software"),
+    "welcome_p": ("4 petites questions, environ 2 minutes. Ensuite votre stock est envoyé à SentrIA tout seul, chaque jour.", "4 short questions, about 2 minutes. After that your stock is sent to SentrIA by itself, every day."),
+    "welcome_note": ("Le mot de passe de votre logiciel reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your software password stays on this computer. SentrIA never sees it."),
+    "tagline": ("Le stock de pharmacie,\nenvoyé tout seul.", "Pharmacy stock,\nsent by itself."),
+    "code_l": ("Code de connexion", "Pairing code"),
+    "code_hint": ("Il marche une fois, pendant 30 minutes.", "Works once, for 30 minutes."),
+    "email_l": ("Email", "Email"),
+    "password_l": ("Mot de passe", "Password"),
+    "pin_l": ("Code PIN", "PIN code"),
+    "step_code": ("Code", "Code"),
+    "step_email": ("Email", "Email"),
+    "step_password": ("Mot de passe", "Password"),
+    "step_pin": ("PIN", "PIN"),
     "start": ("Commencer", "Start"),
     "step": ("Étape {n} sur {t}", "Step {n} of {t}"),
     "code_h": ("Le code SentrIA", "The SentrIA code"),
@@ -43,9 +57,33 @@ def french():
         return True
 
 
+def rounded(canvas, x1, y1, x2, y2, r, **kw):
+    """A flat rounded rectangle (Tk has none): a polygon with true quarter-circle corners."""
+    r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
+    pts = []
+
+    for cx, cy, start in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+        for i in range(0, 91, 10):
+            a = math.radians(start + i)
+            pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
+
+    return canvas.create_polygon(pts, **kw)
+
+
+def draw_mark(canvas, x, y, size, tile="#151515"):
+    """The SentrIA mark (ink tile, lime dome, white bowl) at x, y, drawn with flat shapes."""
+    k = size / 1024.0
+    rounded(canvas, x, y, x + size, y + size, 230 * k, fill=tile, outline="")
+    canvas.create_arc(x + 218 * k, y + 257 * k, x + 620 * k, y + 659 * k, start=0, extent=180, fill=LIME, outline=LIME)
+    canvas.create_rectangle(x + 218 * k, y + 458 * k, x + 620 * k, y + 494 * k, fill=LIME, outline=LIME)
+    rounded(canvas, x + 218 * k, y + 458 * k, x + 290 * k, y + 566 * k, 36 * k, fill=LIME, outline="")
+    canvas.create_arc(x + 404 * k, y + 365 * k, x + 806 * k, y + 767 * k, start=180, extent=180, fill="#ffffff", outline="#ffffff")
+    canvas.create_rectangle(x + 404 * k, y + 530 * k, x + 806 * k, y + 566 * k, fill="#ffffff", outline="#ffffff")
+    rounded(canvas, x + 734 * k, y + 458 * k, x + 806 * k, y + 566 * k, 36 * k, fill="#ffffff", outline="")
+
+
 def run():
     import tkinter as tk  # noqa: PLC0415
-    from tkinter import ttk  # noqa: PLC0415
 
     fr = french()
     t = lambda key, **kw: TEXT[key][0 if fr else 1].format(**kw)
@@ -53,21 +91,93 @@ def run():
     root = tk.Tk()
     root.title(f"{t('title')} {VERSION}")
     root.configure(bg=PAPER)
-    root.geometry("560x430")
+    root.geometry(f"{WIN_W}x{WIN_H}")
     root.resizable(False, False)
-    body = tk.Frame(root, bg=PAPER, padx=36, pady=28)
-    body.pack(fill="both", expand=True)
+    side = tk.Canvas(root, width=SIDE_W, height=WIN_H, bg=INK, highlightthickness=0)
+    side.pack(side="left", fill="y")
+    body = tk.Frame(root, bg=PAPER, padx=34, pady=30)
+    body.pack(side="left", fill="both", expand=True)
     typed = {"code": tk.StringVar(), "email": tk.StringVar(), "password": tk.StringVar(), "pin": tk.StringVar()}
-    state = {"entry": None}
+    state = {"entry": None, "next": None, "anim": None}
 
-    def label(text, size=12, bold=False, color=INK, pad=(0, 12)):
-        tk.Label(body, text=text, font=(FONT, size, "bold" if bold else "normal"), fg=color, bg=PAPER, wraplength=480, justify="left", anchor="w").pack(fill="x", pady=pad)
+    def draw_side(current, total, questions):
+        """Ink panel: the mark, the name, and the questions with the current one in lime."""
+        side.delete("all")
+        draw_mark(side, 24, 24, 34)
+        side.create_text(24, 76, text=t("title"), font=(FONT, 13, "bold"), fill="#ffffff", anchor="w")
+        side.create_text(24, 100, text=t("tagline"), font=(FONT, 9), fill=SOFT, anchor="nw")
 
-    def button(text, command, main=True, enabled=True):
-        b = tk.Button(body, text=text, command=command, font=(FONT, 13, "bold"), bg=LIME if main else "#eeeeea", fg=INK, activebackground="#e6ff7a", relief="flat", padx=24, pady=10, cursor="hand2", state="normal" if enabled else "disabled")
-        return b
+        for i, q in enumerate(questions):
+            y = WIN_H - 40 - 26 * (len(questions) - 1 - i)
+            on, done = i + 1 == current, current and i + 1 < current
+
+            if on:
+                side.create_oval(24, y - 4, 32, y + 4, fill=LIME, outline=LIME)
+            elif done:
+                side.create_oval(24, y - 4, 32, y + 4, fill=DONE, outline=DONE)
+            else:
+                side.create_oval(24, y - 4, 32, y + 4, fill=INK, outline="#4a4d42", width=1)
+
+            side.create_text(42, y, text=t(f"step_{q}"), anchor="w", font=(FONT, 10, "bold" if on else "normal"), fill="#ffffff" if on else (DONE if done else "#6b6e62"))
+
+    def label(text, size=12, bold=False, color=INK, pad=(0, 12), wrap=310):
+        tk.Label(body, text=text, font=(FONT, size, "bold" if bold else "normal"), fg=color, bg=PAPER, wraplength=wrap, justify="left", anchor="w").pack(fill="x", pady=pad)
+
+    def pill(parent, text, command, main=True, enabled=True):
+        """A rounded button on a canvas. Lime pill for the main action, plain text for Back."""
+        font = (FONT, 10, "bold")
+        w = max(88 if main else 70, len(text) * 8 + 40)
+        c = tk.Canvas(parent, width=w + 8, height=40, bg=PAPER, highlightthickness=0, cursor="hand2" if enabled else "arrow")
+
+        def paint(hover=False, on=enabled):
+            c.delete("all")
+
+            if main:
+                rounded(c, 4, 2, w + 4, 38, 18, fill=("#e6ff7a" if hover and on else LIME) if on else "#e8e5d6", outline="")
+
+            c.create_text((w + 8) / 2, 20, text=text, font=font, fill=INK if on and main else (MUTED if on else FAINT))
+
+        paint()
+        c.paint = paint
+        c.enabled = enabled
+        c.bind("<Enter>", lambda _e: c.enabled and paint(True))
+        c.bind("<Leave>", lambda _e: paint(False, c.enabled))
+        c.bind("<Button-1>", lambda _e: c.enabled and command())
+        return c
+
+    def set_enabled(c, on):
+        c.enabled = on
+        c.configure(cursor="hand2" if on else "arrow")
+        c.paint(False, on)
+
+    def field(step, show=""):
+        """A rounded input: an Entry with no border on a canvas that draws the outline and the lime focus ring."""
+        host = tk.Canvas(body, height=46, bg=PAPER, highlightthickness=0)
+        host.pack(fill="x", pady=(7, 0))
+        entry = tk.Entry(host, textvariable=typed[step], font=("Consolas" if step == "code" else FONT, 13 if step == "code" else 11), show=show, relief="flat", bd=0, highlightthickness=0, bg="#ffffff", fg=INK, insertbackground=INK)
+        win = host.create_window(16, 23, window=entry, anchor="w")
+
+        def paint(_e=None, focus=True):
+            w = host.winfo_width()
+            host.delete("shape")
+
+            if focus:
+                rounded(host, 1, 1, w - 1, 45, 12, fill="#eaffa0", outline="", tags="shape")
+
+            rounded(host, 3, 3, w - 3, 43, 10, fill="#ffffff", outline=INK if focus else LINE, width=1, tags="shape")
+            host.tag_lower("shape")
+            host.itemconfigure(win, width=max(40, w - 90 if show else w - 34))
+
+        host.bind("<Configure>", paint)
+        entry.bind("<FocusIn>", lambda _e: paint(focus=True))
+        entry.bind("<FocusOut>", lambda _e: paint(focus=False))
+        return host, entry
 
     def draw():
+        if state["anim"]:
+            root.after_cancel(state["anim"])
+            state["anim"] = None
+
         state["next"] = None
 
         for child in body.winfo_children():
@@ -75,52 +185,72 @@ def run():
 
         step = flow.step
         bar = flow.progress()
-
-        if bar:
-            label(t("step", n=bar[0], t=bar[1]), 11, False, MUTED, (0, 4))
-            ttk.Progressbar(body, maximum=bar[1], value=bar[0], length=480).pack(fill="x", pady=(0, 18))
+        questions = [q for q in ("code", "email", "password", "pin") if not (q == "code" and flow.paired)]
+        draw_side(bar[0] if bar else (len(questions) if step in ("working", "result") else 0), len(questions), questions)
 
         if step == "welcome":
-            label(t("welcome_h"), 26, True, pad=(30, 10))
-            label(t("welcome_p"), 14, pad=(0, 30))
-            button(t("start"), advance).pack(anchor="w")
+            label(t("welcome_h"), 22, True, pad=(26, 10))
+            label(t("welcome_p"), 11, False, MUTED, (0, 14))
+            label(t("welcome_note"), 9, False, FAINT, (0, 0))
+            pill(body, t("start"), advance).pack(side="bottom", anchor="e")
         elif step in ("code", "email", "password", "pin"):
-            label(t(f"{step}_h"), 22, True, pad=(0, 6))
-            label(t(f"{step}_p"), 12, False, MUTED, (0, 16))
-            entry = tk.Entry(body, textvariable=typed[step], font=(FONT, 20 if step == "code" else 15), show="•" if step in ("password", "pin") else "", relief="solid", bd=1, justify="center" if step == "code" else "left")
-            entry.pack(fill="x", ipady=8)
+            label(t(f"{step}_h"), 20, True, pad=(0, 4))
+            label(t(f"{step}_p"), 10, False, MUTED, (0, 14))
+            label(t(f"{step}_l"), 9, True, pad=(0, 0))
+            hidden = step in ("password", "pin")
+            host, entry = field(step, "•" if hidden else "")
             entry.focus_set()
             entry.bind("<Return>", lambda _e: advance())
             state["entry"] = entry
             typed[step].trace_add("write", lambda *_: changed(step))
 
-            if step in ("password", "pin"):
-                shown = tk.BooleanVar()
-                tk.Checkbutton(body, text=t("show"), variable=shown, bg=PAPER, font=(FONT, 11), command=lambda: entry.configure(show="" if shown.get() else "•")).pack(anchor="w", pady=(8, 0))
+            if hidden:
+                shown = {"on": False}
+                toggle = tk.Label(host, text=t("show"), font=(FONT, 9), fg=MUTED, bg="#ffffff", cursor="hand2")
+                host.create_window(0, 23, window=toggle, anchor="e", tags="toggle")
+                host.bind("<Configure>", lambda e: (host.coords("toggle", e.width - 18, 23)), add="+")
+                toggle.bind("<Button-1>", lambda _e: (shown.update(on=not shown["on"]), entry.configure(show="" if shown["on"] else "•")))
+
+            if step == "code":
+                label(t("code_hint"), 9, False, FAINT, (8, 0))
 
             row = tk.Frame(body, bg=PAPER)
-            row.pack(side="bottom", fill="x", pady=(18, 0))
-            tk.Button(row, text=t("back"), command=go_back, font=(FONT, 12), bg="#eeeeea", relief="flat", padx=18, pady=8, cursor="hand2").pack(side="left")
-            state["next"] = button(t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
-            state["next"].pack(in_=row, side="right")
+            row.pack(side="bottom", fill="x")
+            pill(row, t("back"), go_back, main=False).pack(side="left")
+            state["next"] = pill(row, t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
+            state["next"].pack(side="right")
         elif step == "working":
-            label(t("working_h"), 22, True, pad=(40, 6))
-            label(t("working_p"), 13, False, MUTED, (0, 20))
-            bar = ttk.Progressbar(body, mode="indeterminate", length=480)
-            bar.pack(fill="x")
-            bar.start(12)
+            label(t("working_h"), 20, True, pad=(26, 6))
+            label(t("working_p"), 10, False, MUTED, (0, 18))
+            track = tk.Canvas(body, height=6, bg=PAPER, highlightthickness=0)
+            track.pack(fill="x")
+            motion = {"x": 0}
+
+            def tick():
+                w = track.winfo_width()
+                track.delete("all")
+                rounded(track, 0, 1, w, 5, 2, fill="#e8e5d6", outline="")
+                x = motion["x"] % (w + 90) - 90
+                rounded(track, max(0, x), 1, min(w, x + 90), 5, 2, fill=INK, outline="") if x + 90 > 0 else None
+                motion["x"] += 6
+                state["anim"] = root.after(30, tick)
+
+            tick()
         else:
             ok = flow.succeeded()
-            label(("✓  " if ok else "") + t("ok_h" if ok else "bad_h"), 24, True, "#2d6a00" if ok else "#b3261e", (30, 10))
-            label(onboard.words(flow.result, fr), 14, pad=(0, 26 if ok or not flow.detail else 8))
+            label(t("ok_h" if ok else "bad_h"), 20, True, pad=(26, 6))
+            line = tk.Frame(body, bg=PAPER)
+            line.pack(fill="x", pady=(10, 0))
+            mark = tk.Canvas(line, width=18, height=18, bg=PAPER, highlightthickness=0)
+            mark.pack(side="left", anchor="n", pady=2)
+            mark.create_oval(1, 1, 17, 17, fill=GOOD if ok else BAD, outline="")
+            mark.create_line(5, 9, 8, 12, 13, 6, fill="#ffffff", width=2) if ok else (mark.create_line(9, 5, 9, 10, fill="#ffffff", width=2), mark.create_line(9, 13, 9, 13, fill="#ffffff", width=2))
+            tk.Label(line, text=onboard.words(flow.result, fr), font=(FONT, 10), fg="#2b2d24", bg=PAPER, wraplength=270, justify="left", anchor="w").pack(side="left", padx=(10, 0))
 
             if not ok and flow.detail:
-                label(flow.detail, 10, False, MUTED, (0, 22))
+                label(flow.detail, 8, False, FAINT, (14, 0))
 
-            if ok:
-                button(t("close"), root.destroy).pack(anchor="w")
-            else:
-                button(t("fix"), fix).pack(anchor="w")
+            pill(body, t("close") if ok else t("fix"), root.destroy if ok else fix).pack(side="bottom", anchor="e")
 
     def changed(step):
         if step != flow.step:
@@ -144,7 +274,7 @@ def run():
             flow.password = typed["password"].get()
 
         if state.get("next"):
-            state["next"].configure(state="normal" if flow.can_next() else "disabled")
+            set_enabled(state["next"], flow.can_next())
 
     def advance():
         if not flow.can_next():
