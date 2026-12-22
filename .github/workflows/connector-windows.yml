@@ -26,6 +26,14 @@ jobs:
         run: |
           $p = Start-Process -FilePath ".\dist\SentriaConnector.exe" -ArgumentList "--selftest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "the packaged program failed its self-test (exit $($p.ExitCode))" }
+      - name: Close the first copy, then test the one it started (the background copy must not lose its files)
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "after-close.txt"
+          Start-Process -FilePath ".\dist\SentriaConnector.exe" -ArgumentList "--selftest-close", $out -Wait:$false
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $out); $i++) { Start-Sleep -Seconds 1 }
+          Start-Sleep -Seconds 1
+          if (-not (Test-Path $out)) { throw "the background copy never answered" }
+          if ((Get-Content $out -Raw).Trim() -ne "0") { throw "the background copy lost its files when the first copy closed" }
       - name: Publish as the latest release
         env:
           GH_TOKEN: ${{ github.token }}

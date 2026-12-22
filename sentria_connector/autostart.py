@@ -2,6 +2,7 @@
 
 Only one copy runs at a time (a local port is the lock). On other systems register() does nothing and returns False.
 """
+import os
 import socket
 import subprocess
 import sys
@@ -48,17 +49,26 @@ def unregister():
     return True
 
 
-def launch_background():
-    """Starts the background copy with no window. False when one is already running."""
-    if running():
-        return False
+def start(line):
+    """Starts a copy with no window, that lives on after this one closes.
 
+    The packaged program unpacks itself into a temporary folder and deletes it when it closes. A copy it starts
+    borrows that folder unless told to unpack its own, so closing the setup window took the recipe away."""
     flags = 0
 
     if sys.platform == "win32":
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
 
-    subprocess.Popen(command(), creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # nosec B603
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    subprocess.Popen(line, creationflags=flags, close_fds=True, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # nosec B603
+
+
+def launch_background():
+    """Starts the background copy. False when one is already running."""
+    if running():
+        return False
+
+    start(command())
     return True
 
 

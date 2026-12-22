@@ -19,6 +19,22 @@ def selftest():
         return 1
 
 
+def selftest_after_close(path, second=False):
+    """For the build machine: a copy started by this one must still hold its parts once this one has closed.
+    The second copy waits, tests itself and writes the result to `path`."""
+    if not second:
+        autostart.start([autostart.command()[0], "--selftest-second", path])
+        time.sleep(3)
+        return 0
+
+    time.sleep(10)
+
+    with open(path, "w", encoding="utf-8") as out:
+        out.write(str(selftest()))
+
+    return 0
+
+
 def background():
     held = autostart.take_lock()
 
@@ -46,6 +62,10 @@ def main(argv=None):
 
     if "--selftest" in argv:
         return selftest()
+
+    for flag in ("--selftest-close", "--selftest-second"):
+        if flag in argv:
+            return selftest_after_close(argv[argv.index(flag) + 1], flag == "--selftest-second")
 
     if "--background" in argv:
         return background()
