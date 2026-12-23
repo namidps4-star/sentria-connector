@@ -1,10 +1,11 @@
-"""The "Show it once" test: a person exports the stock list one time in a browser window, then the Connector repeats it alone.
+""""Show it once": a person exports the stock list one time in a browser window, then the Connector repeats it alone.
 
-A test only: nothing is sent to SentrIA, and the login, the clicks and both files are forgotten when it ends. The daily
-list of a computer that is already connected is not touched. No window code here, so it is tested (tests/check_teach.py)."""
+Nothing is sent or saved here, and both files are removed when it ends. What was learned is handed to the window in
+`keep`, in memory only: the person decides whether it becomes the daily list (daily.py). No window code here, so it is tested (tests/check_teach.py)."""
 import re
 import tempfile
 
+from . import daily
 from . import recipe as recipes
 from . import teach
 
@@ -23,6 +24,7 @@ WORDS = {
     "new_window": ("Votre logiciel ouvre une deuxième fenêtre. Le Connecteur ne sait pas encore le faire.", "Your software opens a second window. The Connector cannot do that yet."),
     "inside_frame": ("Votre logiciel est construit d'une façon que le Connecteur ne sait pas encore lire.", "Your software is built in a way the Connector cannot read yet."),
     "typed_text": ("Vous avez écrit un mot après la connexion. Recommencez sans rien chercher.", "You typed a word after signing in. Start again without searching for anything."),
+    "patients": ("Cette liste contient des patients. SentrIA ne veut que le stock. Exportez votre liste de stock.", "This list has patients in it. SentrIA only wants the stock. Export your stock list."),
     "does_not_repeat": ("Vous avez montré, mais le Connecteur n'a pas réussi à le refaire seul.", "You showed it, but the Connector could not do it again alone."),
     "site_unreachable": ("Ce site ne s'ouvre pas. Vérifiez l'adresse et internet.", "This website does not open. Check the address and the internet."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
@@ -44,14 +46,6 @@ def address(text):
     return text if re.match(r"^https://([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/\S*)?$", text, re.I) else ""
 
 
-def _rows(path):
-    """How many lines of products, for a plain text list; 0 when it is another kind of file."""
-    with open(path, "rb") as handle:
-        data = handle.read()
-
-    return 0 if data[:2] in (b"PK", b"%P") or b"\0" in data[:200] else max(0, sum(bool(line.strip()) for line in data.splitlines()) - 1)
-
-
 def _close(browser):
     try:
         browser.close()
@@ -59,8 +53,9 @@ def _close(browser):
         pass
 
 
-def run(url, say=lambda stage: None, make_browser=None, seconds=WAIT_SECONDS):
-    """(code, detail, rows). `say` is told "show" when the person's part begins and "alone" when the Connector's does."""
+def run(url, say=lambda stage: None, make_browser=None, seconds=WAIT_SECONDS, keep=None):
+    """(code, detail, rows). `say` is told "show" when the person's part begins and "alone" when the Connector's does.
+    `keep`, a dict, receives {"recipe", "login", "about"} when it works."""
     make_browser = make_browser or (lambda: recipes.PlaywrightBrowser(window=True))
     browser, login = None, {}
 
@@ -83,11 +78,19 @@ def run(url, say=lambda stage: None, make_browser=None, seconds=WAIT_SECONDS):
             if not shown:
                 return "no_file", "", 0
 
+            if daily.about(shown)["patients"]:
+                return "patients", "", 0
+
             recipe, login = teach.build(lesson.url, lesson.events)
             _close(browser)
             say("alone")
             browser = make_browser()
-            return "works", "", _rows(teach.prove(recipe, login, shown, browser, folder))
+            found = daily.about(teach.prove(recipe, login, shown, browser, folder))
+
+            if keep is not None:
+                keep.update(recipe=recipe, login=dict(login), about=found)
+
+            return "works", "", found["rows"]
         except teach.Refused as error:
             return error.code, error.detail, 0
         except recipes.RecipeError as error:

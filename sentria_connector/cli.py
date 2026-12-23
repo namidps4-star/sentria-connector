@@ -16,6 +16,7 @@ WORDS = {
     "server_unreachable": "Could not reach SentrIA. Will try again.",
     "login_failed": "Could not sign in to the pharmacy software. The password may have changed: run set-login.",
     "export_failed": "Signed in, but could not save the stock list.",
+    "show_again": "The software's screens changed. Open the Connector window and show the export again.",
     "site_unreachable": "The pharmacy software's website did not open. Will try again.",
     "folder_missing": "The watched folder was not found.",
     "browser_missing": "The browser part is not installed on this computer.",

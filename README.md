@@ -4,9 +4,10 @@ This public repository holds only the Connector program and its Windows download
 
 A small program for the pharmacy computer. It sends the pharmacy software's stock list to SentrIA by itself, so nobody uploads a file by hand. Standard library only.
 
-## Two ways to get the list
+## Three ways to get the list
 - **Watch a folder.** The pharmacy software saves or prints its stock list (CSV, Excel, PDF or photo) into one folder, by its own scheduler or by a person. The Connector sends each new file once.
 - **Download it for me.** A recipe signs in to the software's web page and saves the stock list. The password stays on this computer, stored with Windows data protection, and is only ever typed into the recipe's own address.
+- **Show it once.** For any other software that opens in a browser: a person signs in and exports the stock list one time, the Connector repeats the same clicks alone, then every day. The clicks and the login stay on this computer. When the software changes its screens or its password, the Connector asks to be shown again. It cannot help with programs installed on Windows, or with software that sends a new SMS code at each login.
 
 ## One-click program (for pharmacists)
 **Download:** [SentriaConnector.exe](https://github.com/namidps4-star/sentria-connector/releases/latest/download/SentriaConnector.exe), built on a Windows machine by `.github/workflows/connector-windows.yml` and published to the latest release. Double-click: one window asks for the code from SentrIA and the software's email and password, tries one download, then keeps itself running at every Windows log-in. It uses the Microsoft Edge that Windows already has. A wrong password keeps the pairing, so the person corrects it and presses again with no new code.

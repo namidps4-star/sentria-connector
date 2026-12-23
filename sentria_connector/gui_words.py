@@ -2,7 +2,7 @@
 TEXT = {
     "title": ("SentrIA", "SentrIA"),
     "welcome_h": ("Connectez votre logiciel de pharmacie", "Connect your pharmacy software"),
-    "welcome_p": ("4 petites questions, environ 2 minutes. Ensuite votre stock est envoyé à SentrIA tout seul, chaque jour.", "4 short questions, about 2 minutes. After that your stock is sent to SentrIA by itself, every day."),
+    "welcome_p": ("Pour Meditect : 4 petites questions, environ 2 minutes. Ensuite votre stock est envoyé à SentrIA tout seul, chaque jour.", "For Meditect: 4 short questions, about 2 minutes. After that your stock is sent to SentrIA by itself, every day."),
     "welcome_note": ("Le mot de passe de votre logiciel reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your software password stays on this computer. SentrIA never sees it."),
     "tagline": ("Le stock de pharmacie,\nenvoyé tout seul.", "Pharmacy stock,\nsent by itself."),
     "code_l": ("Code de connexion", "Pairing code"),

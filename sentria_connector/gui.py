@@ -230,7 +230,7 @@ def run():
                 label(flow.detail, 8, False, FAINT, (14, 0))
 
             if ok:
-                where()
+                ui.where()
 
             pill(body, t("close") if ok else t("fix"), root.destroy if ok else fix).pack(side="bottom", anchor="e")
 
@@ -290,10 +290,10 @@ def run():
     def fix():
         flow.fix(), draw()
 
-    ui = SimpleNamespace(root=root, body=body, label=label, field=field, pill=pill, row=row, typed=typed, french=fr, muted=MUTED, good=GOOD, bad=BAD)
-    ask_test = show_window.attach(ui, draw)
-    ui.test_link = test_link = lambda parent: pill(parent, show_window.TEXT["link"][0 if fr else 1], ask_test, main=False).pack(side="right")
-    home, where, home_words = home_window.attach(ui, flow, draw)
+    ui = SimpleNamespace(plain_side=lambda: draw_side(0, 0, []), root=root, body=body, label=label, field=field, pill=pill, row=row, typed=typed, french=fr, ink=INK, muted=MUTED, good=GOOD, bad=BAD)
+    show_window.attach(ui, flow, draw)
+    test_link = ui.test_link
+    home, ui.where, home_words = home_window.attach(ui, flow, draw)
     draw()
     root.mainloop()
     return 0

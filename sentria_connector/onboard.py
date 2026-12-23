@@ -24,6 +24,7 @@ WORDS = {
     "export_failed": ("Connecté, mais la liste n'a pas pu être téléchargée. Nous réessayons plus tard et SentrIA vous écrira si cela continue.", "Connected, but the list could not be downloaded. We will try again later and SentrIA will write to you if it keeps failing."),
     "site_unreachable": ("Le site de votre logiciel ne s'ouvre pas. Vérifiez internet et réessayez.", "Your software's website does not open. Check the internet and try again."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
+    "show_again": ("Le Connecteur ne retrouve plus les boutons de votre logiciel. Montrez-lui l'export une nouvelle fois.", "The Connector no longer finds your software's buttons. Show it the export again."),
     "server_unreachable": ("Pas de connexion à SentrIA. Vérifiez internet et réessayez.", "Could not reach SentrIA. Check the internet and try again."),
     "not_changed": ("Pas de connexion à SentrIA. Rien n'a changé. Vérifiez internet et réessayez.", "Could not reach SentrIA. Nothing was changed. Check the internet and try again."),
     "key_removed": ("SentrIA n'accepte plus cet ordinateur. Faites une nouvelle connexion dans SentrIA.", "SentrIA no longer accepts this computer. Make a new connection in SentrIA."),
@@ -84,9 +85,10 @@ def change_account(code, transport=None, browser_factory=None, keep_running=True
     old.leave()
     # What was sent, tried and reported belonged to the old account.
     store.write_json("state.json", {})
-    user, password = store.get_secret(runner.USER_SECRET), store.get_secret(runner.LOGIN_SECRET)
+    taught = runner.settings().get("recipe") == runner.TAUGHT
+    ready = store.get_secret(runner.TAUGHT_SECRET) if taught else store.get_secret(runner.USER_SECRET) and store.get_secret(runner.LOGIN_SECRET)
 
-    if not user or not password:
+    if not ready:
         return "need_login"
 
     return first_run(transport, browser_factory, keep_running)
@@ -106,6 +108,8 @@ def save_login(user, password, recipe_name="meditect", pin=""):
     config = runner.settings()
     config.update({"mode": "recipe", "recipe": recipe_name})
     store.write_json("config.json", config)
+    store.forget_secret(runner.TAUGHT_SECRET)
+    store.remove(runner.TAUGHT_FILE)
     store.put_secret(runner.USER_SECRET, user.strip())
     store.put_secret(runner.LOGIN_SECRET, password)
 
@@ -140,7 +144,7 @@ def first_run(transport=None, browser_factory=None, keep_running=True):
     """One download now, then the quiet copy that does it every day. Returns a key of WORDS."""
     status = runner.run_once(transport=transport, browser_factory=browser_factory)
 
-    if status in ("login_failed", "site_unreachable", "browser_missing", "server_unreachable", "key_removed"):
+    if status in ("login_failed", "site_unreachable", "browser_missing", "server_unreachable", "key_removed", "show_again"):
         return status
 
     if keep_running:

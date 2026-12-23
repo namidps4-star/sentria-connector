@@ -60,6 +60,13 @@ def write_json(name, data, private=False):
     os.replace(temp, _path(name))
 
 
+def remove(name):
+    try:
+        os.remove(_path(name))
+    except FileNotFoundError:
+        pass
+
+
 def _dpapi(data, protect):
     import ctypes
     from ctypes import wintypes

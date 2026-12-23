@@ -11,7 +11,7 @@ def selftest():
     """For the build machine: the parts a packaged copy needs are all inside it. 0 when they are."""
     try:
         recipe.load("meditect")
-        from . import gui, home_window, show_once, teach_page  # noqa: F401, PLC0415
+        from . import daily, gui, home_window, show_once, teach_page  # noqa: F401, PLC0415
         import playwright.sync_api  # noqa: F401, PLC0415
         import tkinter  # noqa: F401, PLC0415
 
