@@ -184,6 +184,11 @@ def tick(now=None, transport=None, browser_factory=None):
 
     if reply.ok:
         config["schedule"] = reply.body.get("schedule") or config.get("schedule") or {}
+
+        if store.get_secret(KEY_SECRET) != client.key:
+            # The window changed the account while SentrIA was answering: this answer is the old account's.
+            return "not_due"
+
         store.write_json("config.json", config)
 
     asked = str((config.get("schedule") or {}).get("run_now") or "")

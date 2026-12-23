@@ -88,8 +88,12 @@ class Client:
 
         return reply
 
-    def me(self):
-        return self._call("GET", "/connections/me")
+    def me(self, who=False):
+        return self._call("GET", "/connections/me" + ("?who=true" if who else ""))
+
+    def leave(self):
+        """Tell SentrIA this computer no longer sends with this key."""
+        return self._call("POST", "/connections/leave", b"{}")
 
     def report(self, problem, computer_name="", asked=""):
         """`asked`: the request ("Get new list") this answers, so the person waiting sees why nothing came."""

@@ -27,13 +27,23 @@ class Flow:
         self.pin = ""
         self.result = None
         self.detail = ""
+        self.changing = False
 
     def steps(self):
         return [s for s in ORDER if not (s == "code" and self.paired)]
 
+    def questions(self):
+        """Another account needs only its code: the software login is already on this computer."""
+        return ["code"] if self.changing else [q for q in QUESTIONS if not (q == "code" and self.paired)]
+
+    def change(self):
+        """The "Change account" button."""
+        self.changing, self.code, self.step = True, "", "code"
+        return self.step
+
     def progress(self):
         """(this question, how many questions) for the 'Step 2 of 3' line, or None off the question screens."""
-        questions = [q for q in QUESTIONS if not (q == "code" and self.paired)]
+        questions = self.questions()
 
         return (questions.index(self.step) + 1, len(questions)) if self.step in questions else None
 
@@ -53,11 +63,19 @@ class Flow:
         if not self.can_next():
             return self.step
 
+        if self.changing:
+            self.step = "working"
+            return self.step
+
         order = self.steps()
         self.step = "working" if self.step == "pin" else order[order.index(self.step) + 1]
         return self.step
 
     def back(self):
+        if self.changing:
+            self.changing, self.step = False, "welcome"
+            return self.step
+
         order = self.steps()
 
         if self.step in ("code", "email", "password", "pin"):
@@ -75,14 +93,25 @@ class Flow:
         self.detail = detail
         self.step = "result"
 
-        if key not in ("bad_code", "need_code", "need_login", "server_unreachable"):
-            self.paired = True
+        if self.changing and key in ("bad_code", "need_code", "not_changed"):
+            return  # the computer is still connected as before
+
+        if self.changing or key not in ("bad_code", "need_code", "need_login", "server_unreachable", "key_removed"):
+            self.paired, self.code = True, ""  # a code works once
+        elif key == "key_removed":
+            self.paired, self.code = False, ""
+
+        self.changing = False
 
     def succeeded(self):
         return self.result in ("done", "nothing_new")
 
     def fix(self):
         """Where the 'Correct it' button goes after a problem."""
-        self.step = {"bad_code": "code", "need_code": "code", "login_failed": "email", "need_login": "email"}.get(self.result, "password")
+        if self.changing:
+            self.step, self.result = "code", None
+            return self.step
+
+        self.step = {"bad_code": "code", "need_code": "code", "key_removed": "code", "login_failed": "email", "need_login": "email"}.get(self.result, "password")
         self.result = None
         return self.step

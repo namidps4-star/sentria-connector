@@ -5,7 +5,7 @@ import math
 import threading
 from types import SimpleNamespace
 
-from . import VERSION, onboard, show_once, show_window
+from . import VERSION, home_window, onboard, show_once, show_window
 from .flow import Flow
 from .gui_words import TEXT
 
@@ -86,7 +86,9 @@ def run():
             side.create_text(42, y, text=t(f"step_{q}"), anchor="w", font=(FONT, 10, "bold" if on else "normal"), fill="#ffffff" if on else (DONE if done else "#6b6e62"))
 
     def label(text, size=12, bold=False, color=INK, pad=(0, 12), wrap=310):
-        tk.Label(body, text=text, font=(FONT, size, "bold" if bold else "normal"), fg=color, bg=PAPER, wraplength=wrap, justify="left", anchor="w").pack(fill="x", pady=pad)
+        made = tk.Label(body, text=text, font=(FONT, size, "bold" if bold else "normal"), fg=color, bg=PAPER, wraplength=wrap, justify="left", anchor="w")
+        made.pack(fill="x", pady=pad)
+        return made
 
     def pill(parent, text, command, main=True, enabled=True):
         """A rounded button on a canvas. Lime pill for the main action, plain text for Back."""
@@ -156,18 +158,21 @@ def run():
 
         step = flow.step
         bar = flow.progress()
-        questions = [q for q in ("code", "email", "password", "pin") if not (q == "code" and flow.paired)]
+        questions = [] if (step == "welcome" and flow.paired) or flow.succeeded() else flow.questions()
         draw_side(bar[0] if bar else (len(questions) if step in ("working", "result") else 0), len(questions), questions)
 
-        if step == "welcome":
+        if step == "welcome" and flow.paired:
+            home()
+        elif step == "welcome":
             label(t("welcome_h"), 22, True, pad=(26, 10))
             label(t("welcome_p"), 11, False, MUTED, (0, 14))
             label(t("welcome_note"), 9, False, FAINT, (0, 0))
             pill(row(), t("start"), advance).pack(side="right")
-            pill(row(), show_window.TEXT["link"][0 if fr else 1], ask_test, main=False).pack(side="right")
+            test_link(row())
         elif step in ("code", "email", "password", "pin"):
-            label(t(f"{step}_h"), 20, True, pad=(0, 4))
-            label(t(f"{step}_p"), 10, False, MUTED, (0, 14))
+            words = home_words if flow.changing else t
+            label(words(f"{step}_h"), 20, True, pad=(0, 4))
+            label(words(f"{step}_p"), 10, False, MUTED, (0, 14))
             label(t(f"{step}_l"), 9, True, pad=(0, 0))
             hidden = step in ("password", "pin")
             host, entry = field(step, "•" if hidden else "")
@@ -186,9 +191,12 @@ def run():
             if step == "code":
                 label(t("code_hint"), 9, False, FAINT, (8, 0))
 
+                if flow.changing:
+                    label(home_words("code_note"), 9, False, MUTED, (8, 0))
+
             foot = row()
             pill(foot, t("back"), go_back, main=False).pack(side="left")
-            state["next"] = pill(foot, t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
+            state["next"] = pill(foot, t("connect") if step == "pin" or flow.changing else t("next"), advance, True, flow.can_next())
             state["next"].pack(side="right")
         elif step == "working":
             label(t("working_h"), 20, True, pad=(26, 6))
@@ -220,6 +228,9 @@ def run():
 
             if not ok and flow.detail:
                 label(flow.detail, 8, False, FAINT, (14, 0))
+
+            if ok:
+                where()
 
             pill(body, t("close") if ok else t("fix"), root.destroy if ok else fix).pack(side="bottom", anchor="e")
 
@@ -259,7 +270,7 @@ def run():
 
     def work():
         try:
-            key = onboard.connect(flow.code, flow.user, flow.password, pin=flow.pin)
+            key = onboard.change_account(flow.code) if flow.changing else onboard.connect(flow.code, flow.user, flow.password, pin=flow.pin)
         except Exception:
             key = "export_failed"
 
@@ -274,15 +285,15 @@ def run():
         draw()
 
     def go_back():
-        flow.back()
-        draw()
+        flow.back(), draw()
 
     def fix():
-        flow.fix()
-        draw()
+        flow.fix(), draw()
 
     ui = SimpleNamespace(root=root, body=body, label=label, field=field, pill=pill, row=row, typed=typed, french=fr, muted=MUTED, good=GOOD, bad=BAD)
     ask_test = show_window.attach(ui, draw)
+    ui.test_link = test_link = lambda parent: pill(parent, show_window.TEXT["link"][0 if fr else 1], ask_test, main=False).pack(side="right")
+    home, where, home_words = home_window.attach(ui, flow, draw)
     draw()
     root.mainloop()
     return 0

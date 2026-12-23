@@ -25,6 +25,7 @@ WORDS = {
     "site_unreachable": ("Le site de votre logiciel ne s'ouvre pas. Vérifiez internet et réessayez.", "Your software's website does not open. Check the internet and try again."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
     "server_unreachable": ("Pas de connexion à SentrIA. Vérifiez internet et réessayez.", "Could not reach SentrIA. Check the internet and try again."),
+    "not_changed": ("Pas de connexion à SentrIA. Rien n'a changé. Vérifiez internet et réessayez.", "Could not reach SentrIA. Nothing was changed. Check the internet and try again."),
     "key_removed": ("SentrIA n'accepte plus cet ordinateur. Faites une nouvelle connexion dans SentrIA.", "SentrIA no longer accepts this computer. Make a new connection in SentrIA."),
 }
 
@@ -54,6 +55,41 @@ def pair(code, server=None, transport=None):
     config.update({"server": server, "connection_id": body.get("id"), "schedule": body.get("schedule") or {}})
     store.write_json("config.json", config)
     return "paired"
+
+
+def who(transport=None):
+    """(state, site, account) for the first screen: state is "ok", "removed" or "offline"."""
+    try:
+        reply = runner.make_client(runner.settings(), transport).me(who=True)
+    except ValueError:
+        return "offline", "", ""
+
+    if reply.status == 401:
+        return "removed", "", ""
+
+    return "ok" if reply.ok else "offline", str(reply.body.get("site") or ""), str(reply.body.get("account") or "")
+
+
+def change_account(code, transport=None, browser_factory=None, keep_running=True):
+    """Send this computer's list to the account that made `code`. The software login already saved here is used again.
+
+    Nothing changes until the new code is accepted. Then the old account's key is given back, so SentrIA does not
+    write to it every day about a list that stopped."""
+    old = runner.make_client(runner.settings(), transport)
+    result = pair(code, transport=transport)
+
+    if result != "paired":
+        return "not_changed" if result == "server_unreachable" else result
+
+    old.leave()
+    # What was sent, tried and reported belonged to the old account.
+    store.write_json("state.json", {})
+    user, password = store.get_secret(runner.USER_SECRET), store.get_secret(runner.LOGIN_SECRET)
+
+    if not user or not password:
+        return "need_login"
+
+    return first_run(transport, browser_factory, keep_running)
 
 
 def last_detail():
@@ -87,7 +123,7 @@ def connect(code, user, password, server=None, transport=None, browser_factory=N
     if not user.strip() or not password or (needs_pin() and not pin):
         return "need_login"
 
-    if not paired():
+    if code.strip() or not paired():
         if not code.strip():
             return "need_code"
 
@@ -97,6 +133,11 @@ def connect(code, user, password, server=None, transport=None, browser_factory=N
             return result
 
     save_login(user, password, pin=pin)
+    return first_run(transport, browser_factory, keep_running)
+
+
+def first_run(transport=None, browser_factory=None, keep_running=True):
+    """One download now, then the quiet copy that does it every day. Returns a key of WORDS."""
     status = runner.run_once(transport=transport, browser_factory=browser_factory)
 
     if status in ("login_failed", "site_unreachable", "browser_missing", "server_unreachable", "key_removed"):
