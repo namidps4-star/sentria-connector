@@ -30,13 +30,13 @@ def make_client(config, transport=None):
 
 
 def _tell(client, state, code):
-    """Report a problem to SentrIA once a day per code; SentrIA mails the pharmacy."""
+    """Report a problem to SentrIA once a day per code; SentrIA mails the pharmacy. Unheard means not told."""
     today = datetime.now().strftime("%Y-%m-%d")
     told = state.setdefault("reported", {})
 
     if told.get(code) != today:
-        client.report(code, computer_name())
-        told[code] = today
+        if client.report(code, computer_name()).ok:
+            told[code] = today
 
 
 def fetch_file(config, state, now, browser_factory=None):
@@ -64,11 +64,13 @@ MAX_ATTEMPTS = 3
 
 
 def _note_attempt(state, now, status):
-    """Count today's failed tries. A wrong login is tried once only: a second try could lock the account."""
+    """Count today's failed tries. A wrong login is tried once only: a second try could lock the account.
+    A page that did not open is tried all day: nothing was typed."""
     today = now.strftime("%Y-%m-%d")
     tries = state.get("tries") if state.get("tries", {}).get("day") == today else {"day": today, "n": 0}
     tries["n"] = MAX_ATTEMPTS if status == "login_failed" else tries["n"] + 1
     tries["at"] = now.isoformat()
+    tries["why"] = status
     state["tries"] = tries
 
 
@@ -78,7 +80,7 @@ def may_try(state, now):
     if tries.get("day") != now.strftime("%Y-%m-%d"):
         return True
 
-    if tries.get("n", 0) >= MAX_ATTEMPTS:
+    if tries.get("n", 0) >= MAX_ATTEMPTS and tries.get("why") != "site_unreachable":
         return False
 
     return (now - datetime.fromisoformat(tries["at"])).total_seconds() >= RETRY_MINUTES * 60
@@ -101,8 +103,11 @@ def run_once(now=None, transport=None, browser_factory=None):
 
     if status:
         if status not in ("nothing_new", "wait"):
-            _tell(client, state, status)
             _note_attempt(state, now, status)
+
+            # A short cut in the internet is not worth an email; the third failed try is.
+            if status != "site_unreachable" or state["tries"]["n"] >= MAX_ATTEMPTS:
+                _tell(client, state, status)
         store.write_json("state.json", state)
         return status
 
@@ -152,6 +157,10 @@ def tick(now=None, transport=None, browser_factory=None):
     if reply.status == 401:
         return "key_removed"
 
+    if reply.status == 0 or reply.status >= 500:
+        # No internet, or SentrIA is down: the list could not be sent anyway. The day's tries are kept for later.
+        return "server_unreachable"
+
     if reply.ok:
         config["schedule"] = reply.body.get("schedule") or config.get("schedule") or {}
         store.write_json("config.json", config)
@@ -171,3 +180,11 @@ def tick(now=None, transport=None, browser_factory=None):
         return run_once(now, transport, browser_factory)
 
     return "not_due"
+
+
+def crashed(error, transport=None):
+    """An error nobody expected. Kept on this computer with its kind only, and told to SentrIA once a day."""
+    store.write_json("last_error.json", {"code": "crashed", "detail": type(error).__name__})
+    state = progress()
+    _tell(make_client(settings(), transport), state, "crashed")
+    store.write_json("state.json", state)

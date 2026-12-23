@@ -22,6 +22,7 @@ WORDS = {
     "need_login": ("Tapez l'email, le mot de passe et le code PIN de votre logiciel.", "Type your software's email, password and PIN code."),
     "login_failed": ("Connexion au logiciel impossible. Vérifiez l'email, le mot de passe et le code PIN, puis réessayez.", "Could not sign in to the software. Check the email, password and PIN code, then try again."),
     "export_failed": ("Connecté, mais la liste n'a pas pu être téléchargée. Nous réessayons plus tard et SentrIA vous écrira si cela continue.", "Connected, but the list could not be downloaded. We will try again later and SentrIA will write to you if it keeps failing."),
+    "site_unreachable": ("Le site de votre logiciel ne s'ouvre pas. Vérifiez internet et réessayez.", "Your software's website does not open. Check the internet and try again."),
     "browser_missing": ("Microsoft Edge est introuvable sur cet ordinateur.", "Microsoft Edge was not found on this computer."),
     "server_unreachable": ("Pas de connexion à SentrIA. Vérifiez internet et réessayez.", "Could not reach SentrIA. Check the internet and try again."),
     "key_removed": ("SentrIA n'accepte plus cet ordinateur. Faites une nouvelle connexion dans SentrIA.", "SentrIA no longer accepts this computer. Make a new connection in SentrIA."),
@@ -98,7 +99,7 @@ def connect(code, user, password, server=None, transport=None, browser_factory=N
     save_login(user, password, pin=pin)
     status = runner.run_once(transport=transport, browser_factory=browser_factory)
 
-    if status in ("login_failed", "browser_missing", "server_unreachable", "key_removed"):
+    if status in ("login_failed", "site_unreachable", "browser_missing", "server_unreachable", "key_removed"):
         return status
 
     if keep_running:

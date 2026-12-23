@@ -14,6 +14,7 @@ password is only ever typed into a page on the recipe's own host.
         {"do": "download", "selector": "#export", "stage": "export"}]}
 
 A failed step in stage "login" is reported as login_failed, in "export" as export_failed.
+A page that does not open at all is site_unreachable: nothing was typed, so it is safe to try again.
 """
 import json
 import os
@@ -45,7 +46,7 @@ def _where(number, step, error, hidden, browser=None):
 
 
 class RecipeError(Exception):
-    """`code` is what is reported to SentrIA: login_failed, export_failed, browser_missing, recipe_invalid."""
+    """`code` is what is reported to SentrIA: login_failed, export_failed, site_unreachable, browser_missing, recipe_invalid."""
 
     def __init__(self, code, detail=""):
         super().__init__(code)
@@ -152,7 +153,7 @@ def run(recipe, browser, username, password, download_dir, pin=""):
         except RecipeError:
             raise
         except Exception as error:
-            raise RecipeError(f"{stage}_failed", _where(number, step, error, (password, username, pin), browser))
+            raise RecipeError("site_unreachable" if step["do"] == "goto" else f"{stage}_failed", _where(number, step, error, (password, username, pin), browser))
 
     if not saved:
         raise RecipeError("export_failed", "the recipe saved no file")

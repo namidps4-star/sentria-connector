@@ -34,6 +34,22 @@ jobs:
           Start-Sleep -Seconds 1
           if (-not (Test-Path $out)) { throw "the background copy never answered" }
           if ((Get-Content $out -Raw).Trim() -ne "0") { throw "the background copy lost its files when the first copy closed" }
+      - name: A newer download replaces the running copy (as on a pharmacy PC, where the second download gets another name)
+        run: |
+          Copy-Item ".\dist\SentriaConnector.exe" ".\dist\SentriaConnector (1).exe"
+          Start-Process -FilePath ".\dist\SentriaConnector.exe" -ArgumentList "--background"
+          Start-Sleep -Seconds 12
+          $old = @(Get-Process -Name "SentriaConnector" -ErrorAction SilentlyContinue)
+          if ($old.Count -eq 0) { throw "the first copy did not stay running" }
+          $p = Start-Process -FilePath ".\dist\SentriaConnector (1).exe" -ArgumentList "--takeover" -Wait:$false -PassThru
+          if (-not $p.WaitForExit(60000)) { throw "the takeover never ended" }
+          if ($p.ExitCode -ne 0) { throw "the takeover failed (exit $($p.ExitCode))" }
+          Start-Sleep -Seconds 12
+          if (@(Get-Process -Name "SentriaConnector" -ErrorAction SilentlyContinue).Count -ne 0) { throw "the old copy is still running" }
+          if (@(Get-Process -Name "SentriaConnector (1)" -ErrorAction SilentlyContinue).Count -eq 0) { throw "the new copy is not running" }
+          $run = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").SentriaConnector
+          if ($run -notlike "*SentriaConnector (1).exe*--background*") { throw "the start-up entry still points to the old copy: $run" }
+          Stop-Process -Name "SentriaConnector (1)" -Force
       - name: Publish as the latest release
         env:
           GH_TOKEN: ${{ github.token }}

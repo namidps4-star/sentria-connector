@@ -2,7 +2,7 @@
 import sys
 import time
 
-from . import VERSION, autostart, recipe, runner
+from . import VERSION, autostart, onboard, recipe, runner
 
 LOOP_SECONDS = 60
 
@@ -44,8 +44,13 @@ def background():
     while True:
         try:
             status = runner.tick()
-        except Exception:
+        except Exception as error:
             status = "error"
+
+            try:
+                runner.crashed(error)
+            except Exception:  # nosec B110  the loop must go on even when the report fails
+                pass
 
         if status == "key_removed":
             return 1
@@ -69,6 +74,13 @@ def main(argv=None):
 
     if "--background" in argv:
         return background()
+
+    if "--takeover" in argv:
+        return 0 if autostart.take_over() else 1
+
+    if onboard.paired():
+        # A newer download opened on a computer that is already connected: it replaces the old copy, with no login to type.
+        autostart.take_over()
 
     from . import gui  # noqa: PLC0415  tkinter is only needed for the window
 

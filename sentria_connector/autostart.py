@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME = "SentriaConnector"
@@ -70,6 +71,29 @@ def launch_background():
 
     start(command())
     return True
+
+
+def stop_others():
+    """Closes the other copies of the packaged program (a second download is named "SentriaConnector (1).exe")."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+
+    # The packaged program is two processes, a small starter and this one: spare both.
+    spare = [part for pid in (os.getpid(), os.getppid()) for part in ("/FI", f"PID ne {pid}")]
+    subprocess.run(["taskkill", "/F", *spare, "/IM", "SentriaConnector*"], creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, check=False)  # nosec B603 B607
+
+
+def take_over():
+    """This copy becomes the one that runs, now and at every log-in. True when a background copy was started."""
+    stop_others()
+    register()
+
+    for _ in range(20):
+        if launch_background():
+            return True
+        time.sleep(0.5)
+
+    return False
 
 
 def running():
