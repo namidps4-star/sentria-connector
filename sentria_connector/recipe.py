@@ -18,10 +18,12 @@ A page that does not open at all is site_unreachable: nothing was typed, so it i
 """
 import json
 import os
+import re
 import sys
 import urllib.parse
+from datetime import date
 
-VERBS = ("goto", "fill", "click", "type", "wait_for", "download")
+VERBS = ("goto", "fill", "click", "type", "wait_for", "download", "press", "select", "keypad")
 STAGES = ("login", "export")
 RECIPES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recipes")
 
@@ -83,11 +85,11 @@ def check(recipe):
         if not isinstance(step, dict) or step.get("do") not in VERBS or step.get("stage") not in STAGES:
             raise RecipeError("recipe_invalid", "unknown step")
 
-        if step["do"] in ("fill", "click", "type", "wait_for", "download") and not step.get("selector"):
+        if step["do"] != "goto" and not step.get("selector"):
             raise RecipeError("recipe_invalid", "a step has no selector")
 
-        if step["do"] == "type" and not step.get("value"):
-            raise RecipeError("recipe_invalid", "a type step needs a value")
+        if step["do"] in ("type", "select", "keypad") and not step.get("value"):
+            raise RecipeError("recipe_invalid", f"a {step['do']} step needs a value")
 
         if step.get("state") not in (None, "visible", "hidden"):
             raise RecipeError("recipe_invalid", "a wait has an unknown state")
@@ -103,6 +105,11 @@ def _fill_in(text, values):
         out = out.replace("{" + key + "}", value)
 
     return out
+
+
+def _dated(text):
+    """{today:%d/%m/%Y} is the date of the day the recipe runs."""
+    return re.sub(r"\{today:([^}]+)\}", lambda m: date.today().strftime(m.group(1)), str(text))
 
 
 def run(recipe, browser, username, password, download_dir, pin=""):
@@ -127,8 +134,8 @@ def run(recipe, browser, username, password, download_dir, pin=""):
                 if "{password}" in str(step.get("value")) and host_of(browser.url()) != allowed:
                     raise RecipeError("recipe_invalid", "the password would go to another address")
 
-                browser.fill(step["selector"], _fill_in(step.get("value", ""), values))
-            elif step["do"] == "type":
+                browser.fill(step["selector"], _fill_in(_dated(step.get("value", "")), values))
+            elif step["do"] in ("type", "keypad"):
                 value = _fill_in(step["value"], values)
 
                 if any(token in str(step["value"]) for token in ("{password}", "{pin}")) and host_of(browser.url()) != allowed:
@@ -137,7 +144,16 @@ def run(recipe, browser, username, password, download_dir, pin=""):
                 if "{pin}" in str(step["value"]) and not pin:
                     raise RecipeError("login_failed", "this software asks for a PIN code and none is saved")
 
-                browser.type(step["selector"], value)
+                if step["do"] == "type":
+                    browser.type(step["selector"], value)
+                else:
+                    # A keypad on the screen, whose digits may move at each login: found by the digit, not by the place.
+                    for digit in value:
+                        browser.click(step["selector"].replace("{digit}", digit))
+            elif step["do"] == "press":
+                browser.press_enter(step["selector"])
+            elif step["do"] == "select":
+                browser.select(step["selector"], step["value"])
             elif step["do"] == "click":
                 if step.get("optional"):
                     try:
@@ -164,7 +180,11 @@ def run(recipe, browser, username, password, download_dir, pin=""):
 class PlaywrightBrowser:
     """The real browser. Needs `pip install playwright` and `playwright install chromium` on the pharmacy computer."""
 
-    def __init__(self, headless=True):
+    def __init__(self, headless=True, window=False):
+        """`window`: a real, maximised window a person can use, as "Show it once" needs."""
+        headless = headless and not window
+        size = {"args": ["--start-maximized"]} if window else {}
+
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -173,20 +193,29 @@ class PlaywrightBrowser:
         self._play = sync_playwright().start()
         # Microsoft Edge is on every Windows PC, so nothing extra is downloaded; elsewhere the bundled Chromium.
         try:
-            self._browser = self._play.chromium.launch(channel="msedge", headless=headless) if sys.platform == "win32" else self._play.chromium.launch(headless=headless)
+            self._browser = self._play.chromium.launch(channel="msedge", headless=headless, **size) if sys.platform == "win32" else self._play.chromium.launch(headless=headless, **size)
         except Exception:
             try:
-                self._browser = self._play.chromium.launch(headless=headless)
+                self._browser = self._play.chromium.launch(headless=headless, **size)
             except Exception as error:
                 self._play.stop()
                 raise RecipeError("browser_missing", str(error).splitlines()[0][:200] if str(error) else "no browser could be started")
 
         # A desktop-sized window: many sites fold their menu away on the default 1280 by 720 page.
-        self._page = self._browser.new_context(accept_downloads=True, viewport={"width": 1920, "height": 1080}).new_page()
+        self._page = self._browser.new_context(accept_downloads=True, **({"no_viewport": True} if window else {"viewport": {"width": 1920, "height": 1080}})).new_page()
         self._page.set_default_timeout(30000)
 
     def url(self):
         return self._page.url
+
+    def page(self):
+        return self._page
+
+    def press_enter(self, selector):
+        self._page.press(selector, "Enter")
+
+    def select(self, selector, label):
+        self._page.select_option(selector, label=label)
 
     def goto(self, target):
         self._page.goto(target)

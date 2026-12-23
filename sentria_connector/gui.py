@@ -3,51 +3,16 @@ in flow.py and the work in onboard.py."""
 import locale
 import math
 import threading
+from types import SimpleNamespace
 
-from . import VERSION, onboard
+from . import VERSION, onboard, show_once, show_window
 from .flow import Flow
+from .gui_words import TEXT
 
 LIME, INK, PAPER, MUTED = "#d6ff3f", "#0b0c08", "#faf9f4", "#5b5e52"
 SOFT, LINE, FAINT, DONE, GOOD, BAD = "#8e9184", "#d8d5c6", "#8a8c80", "#a7aa9d", "#1f7a3d", "#b3261e"
 SIDE_W, WIN_W, WIN_H = 176, 560, 430
 FONT = "Segoe UI"
-
-TEXT = {
-    "title": ("SentrIA", "SentrIA"),
-    "welcome_h": ("Connectez votre logiciel de pharmacie", "Connect your pharmacy software"),
-    "welcome_p": ("4 petites questions, environ 2 minutes. Ensuite votre stock est envoyé à SentrIA tout seul, chaque jour.", "4 short questions, about 2 minutes. After that your stock is sent to SentrIA by itself, every day."),
-    "welcome_note": ("Le mot de passe de votre logiciel reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your software password stays on this computer. SentrIA never sees it."),
-    "tagline": ("Le stock de pharmacie,\nenvoyé tout seul.", "Pharmacy stock,\nsent by itself."),
-    "code_l": ("Code de connexion", "Pairing code"),
-    "code_hint": ("Il marche une fois, pendant 30 minutes.", "Works once, for 30 minutes."),
-    "email_l": ("Email", "Email"),
-    "password_l": ("Mot de passe", "Password"),
-    "pin_l": ("Code PIN", "PIN code"),
-    "step_code": ("Code", "Code"),
-    "step_email": ("Email", "Email"),
-    "step_password": ("Mot de passe", "Password"),
-    "step_pin": ("PIN", "PIN"),
-    "start": ("Commencer", "Start"),
-    "step": ("Étape {n} sur {t}", "Step {n} of {t}"),
-    "code_h": ("Le code SentrIA", "The SentrIA code"),
-    "code_p": ("Dans SentrIA : « Connecter mon logiciel », puis « Connecteur », puis « Créer un code ». Tapez le code ici.", "In SentrIA: “Connect my software”, then “Connector”, then “Make a pairing code”. Type the code here."),
-    "email_h": ("Votre logiciel", "Your software"),
-    "email_p": ("L'email que vous tapez pour ouvrir Meditect.", "The email you type to open Meditect."),
-    "password_h": ("Votre mot de passe", "Your password"),
-    "password_p": ("Celui de Meditect. Il reste sur cet ordinateur. SentrIA ne le voit jamais.", "Your Meditect one. It stays on this computer. SentrIA never sees it."),
-    "pin_h": ("Votre code PIN", "Your PIN code"),
-    "pin_p": ("Le code que Meditect demande après la connexion. Il reste sur cet ordinateur. SentrIA ne le voit jamais.", "The code Meditect asks for after you sign in. It stays on this computer. SentrIA never sees it."),
-    "show": ("Afficher", "Show"),
-    "next": ("Suivant", "Next"),
-    "back": ("Retour", "Back"),
-    "connect": ("Connecter", "Connect"),
-    "working_h": ("Un instant...", "One moment..."),
-    "working_p": ("On se connecte et on lit votre stock. Ne fermez pas cette fenêtre.", "Connecting and reading your stock. Do not close this window."),
-    "ok_h": ("C'est connecté", "You are connected"),
-    "bad_h": ("Ça n'a pas marché", "That did not work"),
-    "close": ("Fermer", "Close"),
-    "fix": ("Corriger", "Correct it"),
-}
 
 
 def french():
@@ -97,7 +62,7 @@ def run():
     side.pack(side="left", fill="y")
     body = tk.Frame(root, bg=PAPER, padx=34, pady=30)
     body.pack(side="left", fill="both", expand=True)
-    typed = {"code": tk.StringVar(), "email": tk.StringVar(), "password": tk.StringVar(), "pin": tk.StringVar()}
+    typed = {"code": tk.StringVar(), "email": tk.StringVar(), "password": tk.StringVar(), "pin": tk.StringVar(), "address": tk.StringVar(value=show_once.MEDITECT)}
     state = {"entry": None, "next": None, "anim": None}
 
     def draw_side(current, total, questions):
@@ -150,6 +115,12 @@ def run():
         c.configure(cursor="hand2" if on else "arrow")
         c.paint(False, on)
 
+    def row():
+        """The line of buttons at the bottom of the screen."""
+        frame = tk.Frame(body, bg=PAPER)
+        frame.pack(side="bottom", fill="x")
+        return frame
+
     def field(step, show=""):
         """A rounded input: an Entry with no border on a canvas that draws the outline and the lime focus ring."""
         host = tk.Canvas(body, height=46, bg=PAPER, highlightthickness=0)
@@ -192,7 +163,8 @@ def run():
             label(t("welcome_h"), 22, True, pad=(26, 10))
             label(t("welcome_p"), 11, False, MUTED, (0, 14))
             label(t("welcome_note"), 9, False, FAINT, (0, 0))
-            pill(body, t("start"), advance).pack(side="bottom", anchor="e")
+            pill(row(), t("start"), advance).pack(side="right")
+            pill(row(), show_window.TEXT["link"][0 if fr else 1], ask_test, main=False).pack(side="right")
         elif step in ("code", "email", "password", "pin"):
             label(t(f"{step}_h"), 20, True, pad=(0, 4))
             label(t(f"{step}_p"), 10, False, MUTED, (0, 14))
@@ -214,10 +186,9 @@ def run():
             if step == "code":
                 label(t("code_hint"), 9, False, FAINT, (8, 0))
 
-            row = tk.Frame(body, bg=PAPER)
-            row.pack(side="bottom", fill="x")
-            pill(row, t("back"), go_back, main=False).pack(side="left")
-            state["next"] = pill(row, t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
+            foot = row()
+            pill(foot, t("back"), go_back, main=False).pack(side="left")
+            state["next"] = pill(foot, t("connect") if step == "pin" else t("next"), advance, True, flow.can_next())
             state["next"].pack(side="right")
         elif step == "working":
             label(t("working_h"), 20, True, pad=(26, 6))
@@ -310,6 +281,8 @@ def run():
         flow.fix()
         draw()
 
+    ui = SimpleNamespace(root=root, body=body, label=label, field=field, pill=pill, row=row, typed=typed, french=fr, muted=MUTED, good=GOOD, bad=BAD)
+    ask_test = show_window.attach(ui, draw)
     draw()
     root.mainloop()
     return 0
