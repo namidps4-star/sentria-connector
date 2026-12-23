@@ -3,4 +3,4 @@
 Standard library only, so it packages as one small program. The pharmacy
 software's password never leaves this computer.
 """
-VERSION = "1.0.2"
+VERSION = "1.0.3"

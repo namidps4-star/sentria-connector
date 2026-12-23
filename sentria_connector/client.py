@@ -91,8 +91,10 @@ class Client:
     def me(self):
         return self._call("GET", "/connections/me")
 
-    def report(self, problem, computer_name=""):
-        return self._call("POST", "/connections/report", json.dumps({"problem": problem, "computer_name": computer_name}).encode())
+    def report(self, problem, computer_name="", asked=""):
+        """`asked`: the request ("Get new list") this answers, so the person waiting sees why nothing came."""
+        body = {"problem": problem, "computer_name": computer_name, **({"asked": asked} if asked else {})}
+        return self._call("POST", "/connections/report", json.dumps(body).encode())
 
     def send(self, path):
         boundary, body = multipart(path)

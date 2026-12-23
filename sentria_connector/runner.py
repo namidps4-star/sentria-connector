@@ -59,6 +59,10 @@ def fetch_file(config, state, now, browser_factory=None):
         browser.close()
 
 
+# What the person who asked for a list hears. SentrIA already knows about a list it received, good or not.
+ANSWERED = (
+    "nothing_new", "wait", "folder_missing", "site_unreachable", "login_failed", "export_failed", "browser_missing", "recipe_invalid", "server_unreachable",
+)
 RETRY_MINUTES = 30
 MAX_ATTEMPTS = 3
 
@@ -143,6 +147,23 @@ def run_once(now=None, transport=None, browser_factory=None):
     return "sent"
 
 
+def _run_asked(client, asked, state, now, transport, browser_factory):
+    """Someone pressed "Get new list" and is waiting: every outcome is told, not only the first of the day."""
+    state["done_run_now"] = asked
+    store.write_json("state.json", state)
+
+    try:
+        result = run_once(now, transport, browser_factory)
+    except Exception:
+        client.report("crashed", computer_name(), asked)
+        raise
+
+    if result in ANSWERED:
+        client.report(result, computer_name(), asked)
+
+    return result
+
+
 def tick(now=None, transport=None, browser_factory=None):
     """One look at the clock, used by the loop: run when the schedule says so, and keep SentrIA's schedule fresh."""
     now = now or datetime.now()
@@ -165,15 +186,13 @@ def tick(now=None, transport=None, browser_factory=None):
         config["schedule"] = reply.body.get("schedule") or config.get("schedule") or {}
         store.write_json("config.json", config)
 
-    if config.get("mode") == "folder":
-        # A folder is watched all day: a new list goes out as soon as it has settled.
-        return run_once(now, transport, browser_factory)
-
     asked = str((config.get("schedule") or {}).get("run_now") or "")
 
     if asked and asked != state.get("done_run_now"):
-        state["done_run_now"] = asked
-        store.write_json("state.json", state)
+        return _run_asked(client, asked, state, now, transport, browser_factory)
+
+    if config.get("mode") == "folder":
+        # A folder is watched all day: a new list goes out as soon as it has settled.
         return run_once(now, transport, browser_factory)
 
     if schedule.due(config.get("schedule") or {}, now, state.get("last_run_day")) and may_try(state, now):
